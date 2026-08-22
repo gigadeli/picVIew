@@ -45,6 +45,20 @@ app.onError((err, c) => {
   }
 
   console.error('unhandled error', err)
+
+  // 「デプロイ直後に /api/* が全部 500」の典型原因は設定漏れ。
+  // 何を設定し忘れたかは機密ではないので、本文で伝えて調査を短縮する。
+  const message = err instanceof Error ? err.message : String(err)
+  if (/no such table|D1_ERROR.*no such table/i.test(message)) {
+    const body: ApiError = {
+      error: {
+        message:
+          'D1 にテーブルがありません。`npx wrangler d1 migrations apply DB --remote` を実行してください。',
+      },
+    }
+    return c.json(body, 503)
+  }
+
   const body: ApiError = { error: { message: 'サーバーエラーが発生しました' } }
   return c.json(body, 500)
 })

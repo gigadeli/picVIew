@@ -1,4 +1,9 @@
-import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import {
+  env,
+  createExecutionContext,
+  waitOnExecutionContext,
+  applyD1Migrations,
+} from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import app from '../src/server/index'
 import { MAX_IMAGE_BYTES } from '../src/shared/constants'
@@ -446,6 +451,43 @@ describe('コメント', () => {
 })
 
 // --- その他 ---------------------------------------------------------------------
+
+describe('設定漏れの自己申告', () => {
+  it('COOKIE_SECRET 未設定なら 503 と対処法を返す（原因不明の 500 にしない）', async () => {
+    const ctx = createExecutionContext()
+    // COOKIE_SECRET だけを外した env で叩く
+    const brokenEnv = { ...env, COOKIE_SECRET: '' }
+    const res = await app.request('/api/me', {}, brokenEnv, ctx)
+    await waitOnExecutionContext(ctx)
+
+    expect(res.status).toBe(503)
+    const body = (await res.json()) as { error: { message: string } }
+    expect(body.error.message).toContain('COOKIE_SECRET')
+    expect(body.error.message).toContain('wrangler secret put')
+  })
+
+  it('テーブルが無ければ 503 とマイグレーション手順を返す', async () => {
+    // このプールではテスト間でストレージが共有されるため、
+    // 壊したスキーマは必ず finally で復元する。
+    try {
+      // 外部キーがあるので依存の深い順に落とす。
+      // d1_migrations も消さないと、復元時に「適用済み」と判断されてしまう。
+      for (const t of ['reactions', 'comments', 'images', 'posts', 'users', 'd1_migrations']) {
+        await env.DB.prepare(`DROP TABLE IF EXISTS ${t}`).run()
+      }
+
+      const ctx = createExecutionContext()
+      const res = await app.request('/api/me', {}, env, ctx)
+      await waitOnExecutionContext(ctx)
+
+      expect(res.status).toBe(503)
+      const body = (await res.json()) as { error: { message: string } }
+      expect(body.error.message).toContain('migrations apply')
+    } finally {
+      await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
+    }
+  })
+})
 
 describe('エラー処理', () => {
   it('未定義のエンドポイントは ApiError 形式の 404 を返す', async () => {

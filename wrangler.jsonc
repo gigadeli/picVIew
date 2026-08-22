@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "picview",
+	"name": "honopicturelogview",
 	"main": "./src/server/index.ts",
 	"compatibility_date": "2026-08-01",
 	"compatibility_flags": [
@@ -27,11 +27,6 @@
 			// `wrangler d1 create picview` で出た ID をここに貼る
 			"database_id": "1ac305b4-d9b6-4892-8893-3e31ea8b994d",
 			"migrations_dir": "migrations"
-		},
-		{
-			"binding": "picview",
-			"database_name": "picview",
-			"database_id": "1ac305b4-d9b6-4892-8893-3e31ea8b994d"
 		}
 	],
 	// R2 は使わない。画像は D1 の images.data (BLOB) に入れる。

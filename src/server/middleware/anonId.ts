@@ -7,6 +7,7 @@ import {
   NAME_ANIMALS,
 } from '../../shared/constants'
 import type { Env } from '../env'
+import { misconfigured } from '../lib/errors'
 import { findUser, insertUser } from '../db/users'
 
 function randomDisplayName(): string {
@@ -25,11 +26,13 @@ function randomDisplayName(): string {
 export const anonId = createMiddleware<Env>(async (c, next) => {
   const secret = c.env.COOKIE_SECRET
   if (!secret) {
-    // 未設定のまま動かすと「毎回ログインし直したように見える」だけで
-    // 原因が分かりにくいので、ここで明示的に落とす。
-    throw new Error(
+    // 汎用の 500 にすると「/api/* だけ全部 500」という症状しか見えず、
+    // wrangler tail を張らないと原因に辿り着けない。設定漏れは機密ではないので
+    // 本文で何をすべきか伝える。
+    throw misconfigured(
       'COOKIE_SECRET が未設定です。ローカルは .dev.vars に、' +
-        '本番は `wrangler secret put COOKIE_SECRET` で設定してください。',
+        '本番は `npx wrangler secret put COOKIE_SECRET` で設定してください' +
+        '（Worker 名を変更した場合は、変更後の Worker に対して登録し直す必要があります）。',
     )
   }
 

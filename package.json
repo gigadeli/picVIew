@@ -11,8 +11,8 @@
     "typecheck": "wrangler types && tsc --noEmit",
     "test": "wrangler types && vitest run",
     "test:watch": "vitest",
-    "db:migrate:local": "wrangler d1 migrations apply picview --local",
-    "db:migrate:remote": "wrangler d1 migrations apply picview --remote",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "cf-typegen": "wrangler types"
   },
   "dependencies": {

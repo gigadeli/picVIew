@@ -22,4 +22,13 @@ export const forbidden = (m = 'この操作を行う権限がありません') =
 export const notFound = (m = '見つかりませんでした') => apiError(404, m)
 export const tooManyRequests = (m = 'リクエストが多すぎます。しばらく待ってから再試行してください') =>
   apiError(429, m)
+
+/**
+ * 設定漏れ（シークレット未登録・マイグレーション未実行など）。
+ *
+ * 通常のサーバエラーは内部情報を伏せるべきだが、これらは「何を設定し忘れたか」
+ * であって機密ではない。デプロイ直後に原因不明の 500 と睨み合うより、
+ * 原因を本文に出したほうがはるかに早く直せる。
+ */
+export const misconfigured = (m: string) => apiError(503, m)
 export const payloadTooLarge = (m: string) => apiError(413, m)
