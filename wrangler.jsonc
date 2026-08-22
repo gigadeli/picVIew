@@ -1,0 +1,39 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "picview",
+  "main": "./src/server/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "assets": {
+    "directory": "./dist/client",
+    // 静的資産に一致しないナビゲーションは index.html を返す（SPA）
+    "not_found_handling": "single-page-application",
+    // ただし API と画像配信は「資産探索より先に」Worker へ渡す。
+    // これを書かないと /api/* まで index.html にフォールバックしてしまう。
+    "run_worker_first": ["/api/*", "/img/*"]
+  },
+
+  "observability": {
+    "enabled": true
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "picview",
+      // `wrangler d1 create picview` で出た ID をここに貼る
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // R2 は使わない。画像は D1 の images.data (BLOB) に入れる。
+  // これにより課金対象のリソースが無くなり、Workers/D1 の無料枠だけで完結する。
+
+  "vars": {
+    // 本番では `wrangler secret put COOKIE_SECRET` で上書きする。
+    // ここの値はローカル開発用のダミー。
+    "COOKIE_SECRET": "dev-only-insecure-secret-change-me"
+  }
+}

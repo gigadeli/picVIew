@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.dev.vars.*
+*.log
+.DS_Store
+
+# wrangler types が生成する。初回セットアップ時に `npm run cf-typegen` で作る。
+worker-configuration.d.ts
