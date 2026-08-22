@@ -1,0 +1,9 @@
+# ローカル開発用のシークレット。
+# このファイルをコピーして `.dev.vars` を作る（.dev.vars は git 管理外）:
+#
+#   cp .dev.vars.example .dev.vars
+#
+# 本番の値はここではなく `npx wrangler secret put COOKIE_SECRET` で登録する。
+# wrangler.jsonc の "vars" に書いてはいけない（deploy のたびに secret を上書きしてしまう）。
+
+COOKIE_SECRET=dev-only-insecure-secret-change-me

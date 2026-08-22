@@ -24,6 +24,15 @@ function randomDisplayName(): string {
  */
 export const anonId = createMiddleware<Env>(async (c, next) => {
   const secret = c.env.COOKIE_SECRET
+  if (!secret) {
+    // 未設定のまま動かすと「毎回ログインし直したように見える」だけで
+    // 原因が分かりにくいので、ここで明示的に落とす。
+    throw new Error(
+      'COOKIE_SECRET が未設定です。ローカルは .dev.vars に、' +
+        '本番は `wrangler secret put COOKIE_SECRET` で設定してください。',
+    )
+  }
+
   let user = null
 
   // 署名が壊れていれば false、無ければ undefined が返る

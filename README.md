@@ -33,15 +33,47 @@ npm run dev          # http://localhost:5173
 `npm run dev` は Vite だけでなく **workerd もローカルで起動**します。D1 もエミュレータが立つので、
 開発時から本番と同じランタイム・同じバインディングで動きます。
 
-### 本番へ
+ローカル用のシークレットは `.dev.vars` に置きます（git 管理外）。
 
 ```bash
+cp .dev.vars.example .dev.vars
+```
+
+### 本番へ（手元から）
+
+```bash
+npx wrangler d1 create picview          # database_id を wrangler.jsonc に貼る
+npx wrangler d1 migrations apply picview --remote
 npx wrangler secret put COOKIE_SECRET   # 十分に長いランダム文字列
-npm run db:migrate:remote
 npm run deploy
 ```
 
-> `wrangler.jsonc` の `vars.COOKIE_SECRET` はローカル用のダミーです。本番では必ず `secret` で上書きしてください。
+### 本番へ（Workers Builds / Git 連携）
+
+ダッシュボードの **Workers & Pages → 対象 Worker → Settings → Build** で設定します。
+
+| 項目 | 値 |
+|---|---|
+| ビルドコマンド | `npm run build` |
+| デプロイコマンド | `npx wrangler deploy` |
+
+**Git 連携の前に済ませておくこと**（これらは CI ではできません）:
+
+1. `npx wrangler d1 create picview` を実行し、出た `database_id` を `wrangler.jsonc` に貼ってコミットする
+   （初期値の `00000000-...` のままだとデプロイが通らない）
+2. `npx wrangler d1 migrations apply picview --remote` でリモート D1 にスキーマを流す
+   （CI はマイグレーションを流しません）
+3. `npx wrangler secret put COOKIE_SECRET` でシークレットを登録する
+4. `package-lock.json` をコミットする（`npm ci` が使われ、ビルドが再現可能になる）
+
+> **`COOKIE_SECRET` を `wrangler.jsonc` の `vars` に書かないこと。**
+> `vars` に同名のキーがあると、`wrangler deploy` のたびに secret がその平文で上書きされます。
+> 本リポジトリでは `vars` を空にし、ローカルは `.dev.vars`、本番は `wrangler secret put` に分けています。
+
+> `worker-configuration.d.ts` は `.gitignore` 対象なので CI には存在しません。
+> そのため `npm run build` の先頭で `wrangler types` を実行して生成しています
+> （ネットワーク不要なので CI でも確実に動きます）。これが無いと
+> `Cannot find name 'D1Database'` で型チェックに失敗します。
 
 ### その他のコマンド
 
