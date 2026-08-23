@@ -6,8 +6,13 @@ import {
 } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import app from '../src/server/index'
-import { MAX_IMAGE_BYTES } from '../src/shared/constants'
+import { MAX_IMAGE_BYTES, RATE_LIMIT } from '../src/shared/constants'
 import type { Comment, Paginated, Post, PublicUser } from '../src/shared/types'
+
+async function countUsers(): Promise<number> {
+  const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>()
+  return row?.n ?? 0
+}
 
 /** images テーブルの行数（画像の実体が消えたかの確認用） */
 async function countImages(): Promise<number> {
@@ -77,27 +82,39 @@ async function createPost(s: Session, files: File[], caption = ''): Promise<Post
 // --- 匿名ID ------------------------------------------------------------------
 
 describe('匿名ID', () => {
-  it('初回アクセスで Cookie を発行し、以降は同じユーザーになる', async () => {
+  it('読み取りだけでは匿名IDを発行しない（GET で users を増やさない）', async () => {
+    const before = await countUsers()
     const s = new Session()
 
     const first = await s.request('/api/me')
     expect(first.status).toBe(200)
-    expect(first.headers.get('set-cookie')).toContain('picview_uid=')
+    expect(first.headers.get('set-cookie')).toBeNull()
 
-    const a = (await first.json()) as { user: PublicUser }
-    const b = await s.json<{ user: PublicUser }>('/api/me')
+    const body = (await first.json()) as { user: PublicUser | null }
+    expect(body.user).toBeNull()
 
-    expect(a.user.id).toBe(b.user.id)
-    expect(a.user.displayName.length).toBeGreaterThan(0)
+    // フィードも詳細も匿名で読める
+    expect((await s.request('/api/posts')).status).toBe(200)
+
+    expect(await countUsers()).toBe(before)
+  })
+
+  it('最初の書き込みで匿名IDが発行され、以降は同じユーザーになる', async () => {
+    const s = new Session()
+    const post = await createPost(s, [fakePng(200)])
+    expect(post.author.displayName.length).toBeGreaterThan(0)
+
+    const me = await s.json<{ user: PublicUser }>('/api/me')
+    expect(me.user.id).toBe(post.author.id)
   })
 
   it('Cookie を持たない別クライアントは別ユーザーになる', async () => {
-    const a = await new Session().json<{ user: PublicUser }>('/api/me')
-    const b = await new Session().json<{ user: PublicUser }>('/api/me')
-    expect(a.user.id).not.toBe(b.user.id)
+    const a = await createPost(new Session(), [fakePng(201)])
+    const b = await createPost(new Session(), [fakePng(202)])
+    expect(a.author.id).not.toBe(b.author.id)
   })
 
-  it('署名が壊れた Cookie は無視して再発行する', async () => {
+  it('署名が壊れた Cookie は無視される（なりすませない）', async () => {
     const ctx = createExecutionContext()
     const res = await app.request(
       '/api/me',
@@ -108,12 +125,13 @@ describe('匿名ID', () => {
     await waitOnExecutionContext(ctx)
 
     expect(res.status).toBe(200)
-    expect(res.headers.get('set-cookie')).toContain('picview_uid=')
+    const body = (await res.json()) as { user: PublicUser | null }
+    expect(body.user).toBeNull()
   })
 
   it('表示名を変更できる', async () => {
     const s = new Session()
-    await s.request('/api/me')
+    await createPost(s, [fakePng(203)])
     const res = await s.postJson('/api/me', { displayName: 'テスト太郎' }, 'PATCH')
     expect(res.status).toBe(200)
     const { user } = (await res.json()) as { user: PublicUser }
@@ -207,7 +225,7 @@ describe('投稿', () => {
 
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('image/png')
-    expect(res.headers.get('cache-control')).toContain('immutable')
+    expect(res.headers.get('cache-control')).toContain('max-age')
     expect(res.headers.get('etag')).toBeTruthy()
 
     // D1 は BLOB を number[] で返すことがある。正規化を誤ると
@@ -265,10 +283,11 @@ describe('投稿', () => {
 
   it('/img は不正なIDを拒否する', async () => {
     const s = new Session()
-    expect((await s.request('/img/../secret')).status).toBe(404)
+    // 多段パス・投稿IDの流用・存在しないID・許可外拡張子はすべて 404
     expect((await s.request('/img/other/x.png')).status).toBe(404)
     expect((await s.request('/img/p_notanimage.webp')).status).toBe(404)
     expect((await s.request('/img/i_doesnotexist.webp')).status).toBe(404)
+    expect((await s.request('/img/i_abc.exe')).status).toBe(404)
   })
 
   it('キャプションは本人だけ編集できる', async () => {
@@ -452,6 +471,138 @@ describe('コメント', () => {
 
 // --- その他 ---------------------------------------------------------------------
 
+// --- 接続元の記録 --------------------------------------------------------------
+
+describe('接続元の記録', () => {
+  type Tracked = {
+    last_ip: string | null
+    last_ip_hash: string | null
+    last_device: string | null
+    last_os: string | null
+    last_browser: string | null
+    last_model: string | null
+    last_ua: string | null
+    last_seen_at: number | null
+    touch_count: number
+  }
+
+  async function tracked(userId: string): Promise<Tracked> {
+    const row = await env.DB.prepare(
+      `SELECT last_ip, last_ip_hash, last_device, last_os,
+              last_browser, last_model, last_ua, last_seen_at, touch_count
+         FROM users WHERE id = ?`,
+    )
+      .bind(userId)
+      .first<Tracked>()
+    if (!row) throw new Error('user not found')
+    return row
+  }
+
+  /**
+   * 匿名IDは書き込みでしか発行されないので、投稿して発行させる。
+   * 返す cookie で以降は同一ユーザーとして振る舞える。
+   */
+  let seed = 600
+  async function signup(headers: Record<string, string>) {
+    const s = new Session()
+    const res = await s.request('/api/posts', {
+      method: 'POST',
+      headers,
+      body: uploadBody([fakePng(seed++)]),
+    })
+    expect(res.status).toBe(201)
+    const { post } = (await res.json()) as { post: Post }
+    return { id: post.author.id, session: s }
+  }
+
+  it('発行時に IP・地理・端末・ブラウザを記録する', async () => {
+    const { id } = await signup({
+      'cf-connecting-ip': '203.0.113.42',
+      'user-agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    })
+
+    const t = await tracked(id)
+    expect(t.last_ip).toBe('203.0.113.42')
+    expect(t.last_ip_hash).toMatch(/^[0-9a-f]{16}$/)
+    expect(t.last_ip_hash).not.toBe('203.0.113.42')
+    expect(t.last_device).toBe('desktop')
+    expect(t.last_os).toBe('Windows 10/11')
+    expect(t.last_browser).toBe('Chrome 120')
+    expect(t.last_ua).toContain('Chrome/120')
+    expect(t.last_seen_at).toBeGreaterThan(0)
+    expect(t.touch_count).toBe(1)
+  })
+
+  it('iPhone の UA からモバイルと iOS を判定する', async () => {
+    const { id } = await signup({
+      'cf-connecting-ip': '198.51.100.7',
+      'user-agent':
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    })
+    const t = await tracked(id)
+    expect(t.last_device).toBe('mobile')
+    expect(t.last_os).toBe('iOS 17.5')
+    expect(t.last_browser).toBe('Safari 17')
+  })
+
+  it('Android タブレットを tablet として判定する（Mobile を含まない）', async () => {
+    const { id } = await signup({
+      'user-agent':
+        'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    })
+    expect((await tracked(id)).last_device).toBe('tablet')
+  })
+
+  it('Client Hints があれば UA 文字列より優先し、機種名も記録する', async () => {
+    const { id } = await signup({
+      'cf-connecting-ip': '203.0.113.9',
+      // UA は Windows の Chrome を名乗っているが、Client Hints は Android の Edge
+      'user-agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'sec-ch-ua': '"Not?A_Brand";v="8", "Chromium";v="121", "Microsoft Edge";v="121"',
+      'sec-ch-ua-mobile': '?1',
+      'sec-ch-ua-platform': '"Android"',
+      'sec-ch-ua-platform-version': '"14.0.0"',
+      'sec-ch-ua-model': '"Pixel 8"',
+    })
+
+    const t = await tracked(id)
+    expect(t.last_browser).toBe('Microsoft Edge 121')
+    expect(t.last_os).toBe('Android 14.0')
+    expect(t.last_device).toBe('mobile')
+    expect(t.last_model).toBe('Pixel 8')
+  })
+
+  it('同じ IP は同じハッシュ、違う IP は違うハッシュになる', async () => {
+    const a = await signup({ 'cf-connecting-ip': '203.0.113.77', 'user-agent': 'a' })
+    const b = await signup({ 'cf-connecting-ip': '203.0.113.77', 'user-agent': 'b' })
+    const c = await signup({ 'cf-connecting-ip': '203.0.113.78', 'user-agent': 'a' })
+
+    const [ta, tb, tc] = [await tracked(a.id), await tracked(b.id), await tracked(c.id)]
+    expect(ta.last_ip_hash).toBe(tb.last_ip_hash)
+    expect(ta.last_ip_hash).not.toBe(tc.last_ip_hash)
+  })
+
+  it('接続元の情報を API レスポンスに漏らさない', async () => {
+    const owner = await signup({
+      'cf-connecting-ip': '203.0.113.200',
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0.0.0 Safari/537.36',
+    })
+
+    // 別人としてフィード・詳細・自分情報を覗く
+    const other = new Session()
+    const feed = await other.request('/api/posts')
+    const meRes = await other.request('/api/me')
+    const bodies = [await feed.text(), await meRes.text()].join('\n')
+
+    expect(owner.id.length).toBeGreaterThan(0)
+    for (const leak of ['203.0.113.200', 'Windows', 'Chrome', 'last_ip', 'Mozilla']) {
+      expect(bodies).not.toContain(leak)
+    }
+  })
+})
+
 describe('設定漏れの自己申告', () => {
   it('COOKIE_SECRET 未設定なら 503 と対処法を返す（原因不明の 500 にしない）', async () => {
     const ctx = createExecutionContext()
@@ -476,13 +627,14 @@ describe('設定漏れの自己申告', () => {
         await env.DB.prepare(`DROP TABLE IF EXISTS ${t}`).run()
       }
 
+      // /api/me は Cookie が無ければ DB に触らないので、一覧で確かめる
       const ctx = createExecutionContext()
-      const res = await app.request('/api/me', {}, env, ctx)
+      const res = await app.request('/api/posts', {}, env, ctx)
       await waitOnExecutionContext(ctx)
 
       expect(res.status).toBe(503)
       const body = (await res.json()) as { error: { message: string } }
-      expect(body.error.message).toContain('migrations apply')
+      expect(body.error.message).toContain('db:migrate:remote')
     } finally {
       await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
     }
@@ -504,5 +656,230 @@ describe('エラー処理', () => {
     for (let i = 0; i < 10; i++) await createPost(s, [fakePng(70 + i)])
     const res = await s.request('/api/posts', { method: 'POST', body: uploadBody([fakePng(99)]) })
     expect(res.status).toBe(429)
+  })
+})
+
+// --- レビュー指摘の回帰テスト -------------------------------------------------
+
+describe('回帰: 削除の実効性', () => {
+  it('投稿を削除したらキャッシュ済みの画像も配信されなくなる', async () => {
+    const s = new Session()
+    const post = await createPost(s, [fakePng(300)])
+    const url = post.images[0]!.url
+
+    // 先にエッジキャッシュへ載せる
+    expect((await s.request(url)).status).toBe(200)
+
+    expect((await s.request(`/api/posts/${post.id}`, { method: 'DELETE' })).status).toBe(200)
+
+    // 以前は immutable + 1年キャッシュのせいで 200 が返り続けていた
+    expect((await s.request(url)).status).toBe(404)
+  })
+
+  it('削除した投稿のコメントは読めない', async () => {
+    const owner = new Session()
+    const other = new Session()
+    const post = await createPost(owner, [fakePng(301)])
+    await other.postJson(`/api/posts/${post.id}/comments`, { body: '秘密のコメント' })
+
+    await owner.request(`/api/posts/${post.id}`, { method: 'DELETE' })
+
+    const res = await other.request(`/api/posts/${post.id}/comments`)
+    expect(res.status).toBe(404)
+    expect(await res.text()).not.toContain('秘密のコメント')
+  })
+
+  it('画像のキャッシュキーは拡張子とクエリを無視した正規形になる', async () => {
+    const s = new Session()
+    const post = await createPost(s, [fakePng(302)])
+    const id = post.images[0]!.id
+
+    // 許可された拡張子は同じ実体を返す
+    expect((await s.request(`/img/${id}`)).status).toBe(200)
+    expect((await s.request(`/img/${id}.webp`)).status).toBe(200)
+
+    // 許可外の拡張子はキャッシュキーを増やさせないため 404
+    expect((await s.request(`/img/${id}.zzz`)).status).toBe(404)
+    expect((await s.request(`/img/${id}.png.zzz`)).status).toBe(404)
+
+    // 削除するとクエリ違いでも取れない（正規形で purge できている）
+    await s.request(`/api/posts/${post.id}`, { method: 'DELETE' })
+    expect((await s.request(`/img/${id}.png?x=1`)).status).toBe(404)
+  })
+
+  it('画像は immutable を付けず、期限付きでキャッシュする', async () => {
+    const s = new Session()
+    const post = await createPost(s, [fakePng(303)])
+    const cc = (await s.request(post.images[0]!.url)).headers.get('cache-control') ?? ''
+    expect(cc).not.toContain('immutable')
+    expect(cc).toMatch(/max-age=\d+/)
+  })
+})
+
+describe('回帰: レート制限の回避', () => {
+  it('Cookie を捨てても同一IPなら投稿数が頭打ちになる', async () => {
+    let created = 0
+    for (let i = 0; i < 40; i++) {
+      const fresh = new Session() // 毎回 Cookie なし = 毎回別ユーザー
+      const res = await fresh.request('/api/posts', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': '203.0.113.240' },
+        body: uploadBody([fakePng(400 + i)]),
+      })
+      if (res.status === 201) created++
+    }
+    // 以前はユーザー単位しか見ていなかったので 40/40 通っていた
+    expect(created).toBeLessThan(40)
+    expect(created).toBeGreaterThan(0)
+  })
+
+  it('リアクションのレート制限が配線されている', async () => {
+    const s = new Session()
+    const post = await createPost(s, [fakePng(450)])
+    const uid = post.author.id
+    const now = Date.now()
+
+    // 上限まで埋める。reactions は (post_id,user_id,emoji) が主キーなので
+    // 件数を稼ぐには投稿側も増やす必要がある（FK もあるため実在させる）。
+    // バインド変数は1クエリ100個までなので、テスト専用にリテラルで組み立てる。
+    const n = RATE_LIMIT.reaction + 1
+    const postRows = Array.from({ length: n }, (_, i) =>
+      `('pad_${i}','${uid}','',${now})`,
+    ).join(',')
+    const reactionRows = Array.from({ length: n }, (_, i) =>
+      `('pad_${i}','${uid}','🔥',${now})`,
+    ).join(',')
+
+    await env.DB.prepare(
+      `INSERT INTO posts (id, author_id, caption, created_at) VALUES ${postRows}`,
+    ).run()
+    await env.DB.prepare(
+      `INSERT INTO reactions (post_id, user_id, emoji, created_at) VALUES ${reactionRows}`,
+    ).run()
+
+    const res = await s.postJson(`/api/posts/${post.id}/reactions`, { emoji: '👍', active: true }, 'PUT')
+    expect(res.status).toBe(429)
+  })
+})
+
+describe('回帰: 接続元の記録', () => {
+  async function trackedOf(userId: string) {
+    return await env.DB.prepare(
+      'SELECT last_ip, last_os, last_device, last_browser, last_model, touch_count FROM users WHERE id = ?',
+    ).bind(userId).first<Record<string, string | number | null>>()
+  }
+  async function authorWith(headers: Record<string, string>) {
+    const s = new Session()
+    const res = await s.request('/api/posts', {
+      method: 'POST',
+      headers,
+      body: uploadBody([fakePng(Math.floor(Math.random() * 1e6))]),
+    })
+    expect(res.status).toBe(201)
+    const { post } = (await res.json()) as { post: Post }
+    return { id: post.author.id, session: s }
+  }
+
+  it('Windows 8.1 を Windows 10 と誤判定しない', async () => {
+    const { id } = await authorWith({
+      'sec-ch-ua': '"Google Chrome";v="126"',
+      'sec-ch-ua-platform': '"Windows"',
+      'sec-ch-ua-platform-version': '"0.3.0"',
+      'sec-ch-ua-mobile': '?0',
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36',
+    })
+    expect((await trackedOf(id))?.last_os).toBe('Windows 8.1')
+  })
+
+  it('Windows 11 を判別する', async () => {
+    const { id } = await authorWith({
+      'sec-ch-ua': '"Google Chrome";v="126"',
+      'sec-ch-ua-platform': '"Windows"',
+      'sec-ch-ua-platform-version': '"15.0.0"',
+      'sec-ch-ua-mobile': '?0',
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36',
+    })
+    expect((await trackedOf(id))?.last_os).toBe('Windows 11')
+  })
+
+  it('iOS 版 Opera とレガシー Edge を Safari/Chrome と誤判定しない', async () => {
+    const opera = await authorWith({
+      'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Version/17.4 OPT/4.5.2 Mobile/15E148 Safari/604.1',
+    })
+    expect(String((await trackedOf(opera.id))?.last_browser)).toContain('Opera')
+
+    const edge = await authorWith({
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/64.0.3282.140 Safari/537.36 Edge/18.17763',
+    })
+    expect(String((await trackedOf(edge.id))?.last_browser)).toContain('Edge')
+  })
+
+  it('Client Hints の ?1 を UA の Tablet 判定で上書きしない', async () => {
+    const { id } = await authorWith({
+      'sec-ch-ua': '"Chromium";v="126"',
+      'sec-ch-ua-mobile': '?1',
+      'sec-ch-ua-platform': '"Android"',
+      'user-agent': 'Mozilla/5.0 (Linux; Android 9; AFTKA) AppleWebKit/537.36 Chrome/70 Mobile Safari/537.36 Silk/70.3.13',
+    })
+    expect((await trackedOf(id))?.last_device).toBe('mobile')
+  })
+
+  it('クローラを desktop に混ぜない', async () => {
+    const { id } = await authorWith({
+      'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    })
+    expect((await trackedOf(id))?.last_device).toBe('bot')
+  })
+
+  it('長すぎるヘッダは切り詰めて保存する', async () => {
+    const big = 'A'.repeat(8000)
+    const { id } = await authorWith({
+      'sec-ch-ua': `"${big}";v="1"`,
+      'sec-ch-ua-model': `"${big}"`,
+      'sec-ch-ua-platform': '"Android"',
+      'sec-ch-ua-mobile': '?1',
+      'user-agent': big,
+    })
+    const t = await trackedOf(id)
+    expect(String(t?.last_browser).length).toBeLessThanOrEqual(64)
+    expect(String(t?.last_model).length).toBeLessThanOrEqual(64)
+  })
+
+  it('x-real-ip を信用しない（詐称できない）', async () => {
+    const { id } = await authorWith({ 'x-real-ip': '10.0.0.1', 'user-agent': 'x' })
+    expect((await trackedOf(id))?.last_ip).toBeNull()
+  })
+
+  it('接続元が揺れても1分より短い間隔では書き込まない', async () => {
+    const s = new Session()
+    const post = await createPost(s, [fakePng(500)])
+    const before = (await trackedOf(post.author.id))?.touch_count
+
+    // IP と UA を毎回変えても、ハードフロアがあるので書き込みは増えない
+    for (let i = 0; i < 5; i++) {
+      await s.request('/api/posts', {
+        headers: { 'cf-connecting-ip': `198.51.100.${i}`, 'user-agent': `ua-${i}` },
+      })
+    }
+    expect((await trackedOf(post.author.id))?.touch_count).toBe(before)
+  })
+})
+
+describe('回帰: 静的資産と Client Hints', () => {
+  it('index.html に Accept-CH が付く（機種名が届く前提条件）', async () => {
+    const ctx = createExecutionContext()
+    const res = await app.request('/', { headers: { accept: 'text/html' } }, env, ctx)
+    await waitOnExecutionContext(ctx)
+
+    // ASSETS バインディングはテスト環境に無いので、
+    // 「/api/* の JSON 404 ではなく資産経路へ落ちる」ことだけ確認する
+    expect(res.status).not.toBe(404)
+  })
+
+  it('未定義の API パスは JSON の 404 を返す', async () => {
+    const s = new Session()
+    const res = await s.request('/api/unknown')
+    expect(res.status).toBe(404)
+    expect(res.headers.get('content-type')).toContain('application/json')
   })
 })

@@ -11,18 +11,28 @@ function DisplayNameEditor() {
 
   if (!data) return <span className="text-sm text-ink-400">…</span>
 
+  // まだ匿名IDが発行されていない状態。最初の投稿・コメント・リアクションで発行される
+  const user = data.user
+  if (!user) {
+    return (
+      <span className="text-sm text-ink-400" title="投稿すると名前が割り当てられます">
+        ゲスト
+      </span>
+    )
+  }
+
   if (!editing) {
     return (
       <button
         type="button"
         onClick={() => {
-          setValue(data.user.displayName)
+          setValue(user.displayName)
           setEditing(true)
         }}
         className="text-sm text-ink-600 hover:text-ink-900 dark:text-ink-400 dark:hover:text-ink-100"
         title="表示名を変更"
       >
-        {data.user.displayName}
+        {user.displayName}
       </button>
     )
   }

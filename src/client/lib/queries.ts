@@ -25,8 +25,10 @@ type FeedData = InfiniteData<Paginated<Post>, string | null>
 export function useMe() {
   return useQuery({
     queryKey: keys.me,
-    queryFn: async (): Promise<{ user: PublicUser }> => {
-      // hc 経由。パスもレスポンスもサーバの型から降ってくる。
+    // Cookie がまだ無い訪問者では user が null で返る。
+    // サーバ側で「読み取りでは匿名IDを発行しない」ようにしたため、
+    // 名前が付くのは最初の書き込み（投稿・コメント・リアクション）のとき。
+    queryFn: async (): Promise<{ user: PublicUser | null }> => {
       const res = await api.me.$get()
       if (!res.ok) throw await toError(res)
       return res.json()
@@ -285,7 +287,7 @@ export function useDeletePost() {
 export function useUpdateDisplayName() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (displayName: string): Promise<{ user: PublicUser }> => {
+    mutationFn: async (displayName: string): Promise<{ user: PublicUser | null }> => {
       const res = await api.me.$patch({ json: { displayName } })
       if (!res.ok) throw await toError(res)
       return res.json()

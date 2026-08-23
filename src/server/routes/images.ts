@@ -1,29 +1,47 @@
 import { Hono } from 'hono'
+import { IMAGE_CACHE_MAX_AGE, IMAGE_URL_EXTENSIONS } from '../../shared/constants'
 import type { Env } from '../env'
 import { notFound } from '../lib/errors'
 import { safeWaitUntil } from '../lib/waitUntil'
 import { getImage } from '../db/images'
 
 /**
- * D1 から画像を返す。
- *
- * 画像IDは再利用されないので URL は不変 → immutable な長期キャッシュを付けたうえで、
- * エッジの Cache API にも載せる。
- * R2 構成のときと違い、キャッシュミスは D1 の行読み取りに直結する
- * （無料プランは 500万行/日）。ここのキャッシュは容量対策ではなく実質の生命線。
+ * URL から画像IDを取り出す。`i_xxxx` または `i_xxxx.webp` を受ける。
+ * 拡張子は保存時の見栄え用でルーティングには使わないが、
+ * **任意の拡張子を通すとキャッシュキーを無限に増やされる**ので、
+ * 許可リストにないものは弾く。
  */
-export const images = new Hono<Env>().get('/:name', async (c) => {
-  // URL は /img/{imageId}.{ext}。拡張子は保存時の見栄え用なので落とす。
-  const name = c.req.param('name')
-  const id = name.split('.')[0] ?? ''
-  if (!id.startsWith('i_')) throw notFound('画像が見つかりませんでした')
+function parseImageName(name: string): string | null {
+  const dot = name.indexOf('.')
+  const id = dot === -1 ? name : name.slice(0, dot)
+  const ext = dot === -1 ? null : name.slice(dot + 1).toLowerCase()
 
+  if (!/^i_[0-9a-z]+$/.test(id)) return null
+  if (ext !== null && !(IMAGE_URL_EXTENSIONS as readonly string[]).includes(ext)) return null
+  return id
+}
+
+/**
+ * キャッシュキーは常に拡張子もクエリも落とした正規形にする。
+ *
+ * 以前は生の URL をそのまま鍵にしていたため、`?x=1` を変えるだけで
+ * 同じ画像に無限の別エントリを作れてしまい、キャッシュが D1 の
+ * 読み取り枠を守る役目を果たしていなかった。
+ */
+export function imageCacheKey(origin: string, id: string): Request {
+  return new Request(new URL(`/img/${id}`, origin).toString(), { method: 'GET' })
+}
+
+export const images = new Hono<Env>().get('/:name', async (c) => {
+  const id = parseImageName(c.req.param('name'))
+  if (!id) throw notFound('画像が見つかりませんでした')
+
+  const url = new URL(c.req.url)
   const ifNoneMatch = c.req.header('if-none-match')
   const notModified = (headers: Headers) => new Response(null, { status: 304, headers })
 
-  const url = new URL(c.req.url)
   const cache = caches.default
-  const cacheKey = new Request(url.toString(), { method: 'GET' })
+  const cacheKey = imageCacheKey(url.origin, id)
 
   const cached = await cache.match(cacheKey)
   if (cached) {
@@ -41,7 +59,11 @@ export const images = new Hono<Env>().get('/:name', async (c) => {
   const etag = `"${image.hash}"`
   const headers = new Headers({
     'content-type': image.contentType,
-    'cache-control': 'public, max-age=31536000, immutable',
+    // immutable は付けない。投稿は削除できるのに、immutable を付けると
+    // 削除後もブラウザとエッジが最長1年配信し続けてしまう。
+    // workers.dev には purge API が無く、Cache API の delete は
+    // リクエストを処理したコロにしか効かないため、TTL でしか窓を縮められない。
+    'cache-control': `public, max-age=${IMAGE_CACHE_MAX_AGE}`,
     etag,
   })
 

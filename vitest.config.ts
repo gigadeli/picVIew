@@ -18,6 +18,14 @@ export default defineConfig(async () => {
           compatibilityDate: '2025-10-11',
           compatibilityFlags: ['nodejs_compat'],
           d1Databases: ['DB'],
+          // 本番では Workers Static Assets が提供するバインディング。
+          // テストでは資産を配らないので、HTML を返すだけのスタブを噛ませる。
+          serviceBindings: {
+            ASSETS: () =>
+              new Response('<!doctype html><title>picVIew</title>', {
+                headers: { 'content-type': 'text/html; charset=utf-8' },
+              }),
+          },
           bindings: {
             COOKIE_SECRET: 'test-only-secret',
             TEST_MIGRATIONS: migrations,

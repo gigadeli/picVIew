@@ -13,7 +13,9 @@
     "test:watch": "vitest",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "db:users:local": "wrangler d1 execute DB --local --command \"SELECT substr(id,1,8) AS id, display_name, last_seen_at, access_count, last_ip, last_country, last_city, last_device, last_os, last_browser, last_model FROM users ORDER BY last_seen_at DESC LIMIT 50\"",
+    "db:users:remote": "wrangler d1 execute DB --remote --command \"SELECT substr(id,1,8) AS id, display_name, last_seen_at, access_count, last_ip, last_country, last_city, last_device, last_os, last_browser, last_model FROM users ORDER BY last_seen_at DESC LIMIT 50\""
   },
   "dependencies": {
     "@hono/zod-validator": "^0.7.0",

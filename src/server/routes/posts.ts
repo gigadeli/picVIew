@@ -1,11 +1,6 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import {
-  MAX_IMAGES,
-  MIN_IMAGES,
-  RATE_LIMIT,
-  type Emoji,
-} from '../../shared/constants'
+import { MAX_IMAGES, MIN_IMAGES, type Emoji } from '../../shared/constants'
 import {
   captionSchema,
   createCommentSchema,
@@ -15,7 +10,7 @@ import {
   imageMetaSchema,
   updatePostSchema,
 } from '../../shared/schema'
-import type { Env } from '../env'
+import { viewerId, type Env } from '../env'
 import { zValidator } from '../lib/validator'
 import { badRequest, forbidden, notFound } from '../lib/errors'
 import { contentHash, newId } from '../lib/id'
@@ -32,6 +27,9 @@ import {
 import { insertComment, listComments } from '../db/comments'
 import { addReaction, removeReaction, summarize } from '../db/reactions'
 import { rateLimit } from '../middleware/rateLimit'
+import { safeWaitUntil } from '../lib/waitUntil'
+import { imageCacheKey } from './images'
+import { requireUser } from '../middleware/anonId'
 
 const toggleReactionSchema = z.object({
   emoji: emojiSchema,
@@ -43,12 +41,13 @@ export const posts = new Hono<Env>()
   // --- 一覧 ------------------------------------------------------------------
   .get('/', zValidator('query', feedQuerySchema), async (c) => {
     const { cursor, limit } = c.req.valid('query')
-    const page = await listPosts(c.env.DB, c.get('user').id, { cursor, limit })
+    // Cookie が無くても読める。viewerId が空なら myReactions は空、isMine は false
+    const page = await listPosts(c.env.DB, viewerId(c.get('user')), { cursor, limit })
     return c.json(page)
   })
 
   // --- 作成（multipart）------------------------------------------------------
-  .post('/', rateLimit('post', RATE_LIMIT.post), async (c) => {
+  .post('/', requireUser, rateLimit('post'), async (c) => {
     // NOTE: zValidator('form') は File を扱えないため、multipart はここだけ手動検証。
     // parseBody({ all: true }) は同名フィールドが1件のとき配列にならないので正規化する。
     const body = await c.req.parseBody({ all: true })
@@ -98,11 +97,11 @@ export const posts = new Hono<Env>()
     //    （R2 構成では「R2 に置いた後で D1 が失敗」を自前で巻き戻す必要があった）
     await insertPostWithImages(
       c.env.DB,
-      { id: postId, authorId: c.get('user').id, caption: caption.data, createdAt },
+      { id: postId, authorId: c.get('me').id, caption: caption.data, createdAt },
       images,
     )
 
-    const created = await getPost(c.env.DB, c.get('user').id, postId)
+    const created = await getPost(c.env.DB, c.get('me').id, postId)
     if (!created) throw badRequest('投稿の作成に失敗しました')
     return c.json({ post: created }, 201)
   })
@@ -110,7 +109,7 @@ export const posts = new Hono<Env>()
   // --- 詳細 ------------------------------------------------------------------
   .get('/:id', zValidator('param', idParamSchema), async (c) => {
     const { id } = c.req.valid('param')
-    const post = await getPost(c.env.DB, c.get('user').id, id)
+    const post = await getPost(c.env.DB, viewerId(c.get('user')), id)
     if (!post) throw notFound('投稿が見つかりませんでした')
     return c.json({ post })
   })
@@ -118,6 +117,7 @@ export const posts = new Hono<Env>()
   // --- キャプション編集 -------------------------------------------------------
   .patch(
     '/:id',
+    requireUser,
     zValidator('param', idParamSchema),
     zValidator('json', updatePostSchema),
     async (c) => {
@@ -125,35 +125,49 @@ export const posts = new Hono<Env>()
       const { caption } = c.req.valid('json')
       const owner = await getPostOwner(c.env.DB, id)
       if (!owner) throw notFound('投稿が見つかりませんでした')
-      if (owner !== c.get('user').id) throw forbidden('自分の投稿だけ編集できます')
+      if (owner !== c.get('me').id) throw forbidden('自分の投稿だけ編集できます')
 
       await updateCaption(c.env.DB, id, caption)
-      const post = await getPost(c.env.DB, c.get('user').id, id)
+      const post = await getPost(c.env.DB, c.get('me').id, id)
       return c.json({ post: post! })
     },
   )
 
   // --- 削除（論理削除）--------------------------------------------------------
-  .delete('/:id', zValidator('param', idParamSchema), async (c) => {
+  .delete('/:id', requireUser, zValidator('param', idParamSchema), async (c) => {
     const { id } = c.req.valid('param')
     const owner = await getPostOwner(c.env.DB, id)
     if (!owner) throw notFound('投稿が見つかりませんでした')
-    if (owner !== c.get('user').id) throw forbidden('自分の投稿だけ削除できます')
+    if (owner !== c.get('me').id) throw forbidden('自分の投稿だけ削除できます')
 
-    // 画像の実体もここで消える（D1 の容量が実質の上限のため）
-    await softDeletePost(c.env.DB, id)
+    // 画像・コメント・リアクションの実体もここで消える
+    const removedImageIds = await softDeletePost(c.env.DB, id)
+
+    // エッジキャッシュも掃除する。ただし Cache API の delete は
+    // このリクエストを処理したコロにしか効かない（workers.dev には purge API が無い）。
+    // 他コロに残った分は Cache-Control の TTL が切れるまで残る。
+    const origin = new URL(c.req.url).origin
+    safeWaitUntil(
+      c,
+      Promise.allSettled(
+        removedImageIds.map((imageId) => caches.default.delete(imageCacheKey(origin, imageId))),
+      ),
+    )
+
     return c.json({ ok: true as const })
   })
 
   // --- リアクション -----------------------------------------------------------
   .put(
     '/:id/reactions',
+    requireUser,
     zValidator('param', idParamSchema),
     zValidator('json', toggleReactionSchema),
+    rateLimit('reaction'),
     async (c) => {
       const { id } = c.req.valid('param')
       const { emoji, active } = c.req.valid('json')
-      const userId = c.get('user').id
+      const userId = c.get('me').id
 
       if (!(await getPostOwner(c.env.DB, id))) throw notFound('投稿が見つかりませんでした')
 
@@ -171,19 +185,24 @@ export const posts = new Hono<Env>()
   // --- コメント ---------------------------------------------------------------
   .get('/:id/comments', zValidator('param', idParamSchema), async (c) => {
     const { id } = c.req.valid('param')
-    const items = await listComments(c.env.DB, c.get('user').id, id)
+    // 投稿が消えているのにコメントだけ読めてはいけない。
+    // 詳細が 404 なのに本文と投稿者名が取れる状態になっていた。
+    if (!(await getPostOwner(c.env.DB, id))) throw notFound('投稿が見つかりませんでした')
+
+    const items = await listComments(c.env.DB, viewerId(c.get('user')), id)
     return c.json({ items })
   })
 
   .post(
     '/:id/comments',
-    rateLimit('comment', RATE_LIMIT.comment),
+    requireUser,
+    rateLimit('comment'),
     zValidator('param', idParamSchema),
     zValidator('json', createCommentSchema),
     async (c) => {
       const { id } = c.req.valid('param')
       const { body } = c.req.valid('json')
-      const user = c.get('user')
+      const user = c.get('me')
 
       if (!(await getPostOwner(c.env.DB, id))) throw notFound('投稿が見つかりませんでした')
 

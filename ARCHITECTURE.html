@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>picVIew 構成設計書</title>
+<meta name="description" content="Hono + Vite + React + Cloudflare Workers（D1のみ構成）の写真投稿サイト設計書">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@700&family=IBM+Plex+Sans+JP:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* ─────────────────────────────────────────────
+   トークン: light を :root に完全定義し、
+   dark は media と [data-theme] の両方で上書きする
+   ───────────────────────────────────────────── */
+:root{
+  --bg:#F1F4F7;
+  --surface:#FFFFFF;
+  --surface-2:#F7F9FB;
+  --ink:#121A21;
+  --ink-soft:#33414E;
+  --muted:#5D6B78;
+  --faint:#8494A1;
+  --rule:#D9E1E8;
+  --rule-soft:#E7ECF1;
+  --accent:#0A6E96;
+  --accent-soft:#E4F0F6;
+  --accent-line:#9CC8DC;
+  --warn:#8E5406;
+  --warn-soft:#FBF0DF;
+  --code-bg:#F4F7F9;
+  --tok-c:#7A8A97;
+  --tok-s:#0E6B5C;
+  --tok-k:#8A4A9C;
+  --shadow:0 1px 2px rgba(18,26,33,.05), 0 8px 24px -16px rgba(18,26,33,.28);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0C1216;
+    --surface:#131B21;
+    --surface-2:#182229;
+    --ink:#DEE6EC;
+    --ink-soft:#BCC8D2;
+    --muted:#8A99A6;
+    --faint:#6B7A87;
+    --rule:#233039;
+    --rule-soft:#1B252C;
+    --accent:#5CB6DB;
+    --accent-soft:#12303D;
+    --accent-line:#2C5C72;
+    --warn:#D9A45E;
+    --warn-soft:#2E2415;
+    --code-bg:#111A20;
+    --tok-c:#63737F;
+    --tok-s:#5FBFA8;
+    --tok-k:#C08BD4;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px -18px rgba(0,0,0,.8);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0C1216;
+  --surface:#131B21;
+  --surface-2:#182229;
+  --ink:#DEE6EC;
+  --ink-soft:#BCC8D2;
+  --muted:#8A99A6;
+  --faint:#6B7A87;
+  --rule:#233039;
+  --rule-soft:#1B252C;
+  --accent:#5CB6DB;
+  --accent-soft:#12303D;
+  --accent-line:#2C5C72;
+  --warn:#D9A45E;
+  --warn-soft:#2E2415;
+  --code-bg:#111A20;
+  --tok-c:#63737F;
+  --tok-s:#5FBFA8;
+  --tok-k:#C08BD4;
+  --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px -18px rgba(0,0,0,.8);
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:5rem}
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto}
+  *{animation-duration:.01ms !important;transition-duration:.01ms !important}
+}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:"IBM Plex Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,system-ui,sans-serif;
+  font-size:15.5px;
+  line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+  font-feature-settings:"palt" 1;
+}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
+
+/* 読了プログレス */
+.progress{position:fixed;top:0;left:0;height:2px;width:0;background:var(--accent);z-index:60}
+
+/* ── レイアウト ───────────────────────────── */
+.shell{display:grid;grid-template-columns:16.5rem minmax(0,1fr);gap:0;max-width:76rem;margin:0 auto}
+
+.rail{
+  position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;
+  padding:2.75rem 1.5rem 3rem 1.75rem;
+  border-right:1px solid var(--rule);
+  display:flex;flex-direction:column;gap:1.5rem;
+}
+.brand{display:flex;flex-direction:column;gap:.35rem}
+.brand b{
+  font-family:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN",sans-serif;
+  font-weight:700;font-size:1.35rem;letter-spacing:.01em;line-height:1.2;
+}
+.brand b i{font-style:normal;color:var(--accent)}
+.brand span{font-size:.75rem;color:var(--muted);letter-spacing:.02em}
+
+.toc{display:flex;flex-direction:column;gap:.1rem;margin:0;padding:0;list-style:none}
+.toc a{
+  display:grid;grid-template-columns:1.6rem 1fr;gap:.55rem;align-items:baseline;
+  padding:.34rem .5rem .34rem .4rem;border-radius:4px;
+  color:var(--muted);text-decoration:none;font-size:.83rem;line-height:1.45;
+  border-left:2px solid transparent;transition:color .15s, background .15s;
+}
+.toc a em{
+  font-style:normal;font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:.72rem;color:var(--faint);font-variant-numeric:tabular-nums;
+}
+.toc a:hover{color:var(--ink);background:var(--surface-2)}
+.toc a.on{color:var(--accent);background:var(--accent-soft);border-left-color:var(--accent)}
+.toc a.on em{color:var(--accent)}
+
+.themebtn{
+  margin-top:auto;align-self:flex-start;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--muted);background:none;
+  border:1px solid var(--rule);border-radius:999px;padding:.35rem .8rem;cursor:pointer;
+}
+.themebtn:hover{color:var(--ink);border-color:var(--accent-line)}
+
+main{padding:2.75rem 3rem 6rem;min-width:0}
+
+/* ── ヘッダー ─────────────────────────────── */
+.masthead{padding-bottom:2rem;border-bottom:1px solid var(--rule);margin-bottom:2.5rem}
+.masthead h1{
+  font-family:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN",sans-serif;
+  font-weight:700;font-size:clamp(1.9rem,3.4vw,2.6rem);line-height:1.25;
+  margin:0 0 .5rem;letter-spacing:.005em;text-wrap:balance;
+}
+.masthead p.lede{margin:0 0 1.5rem;color:var(--ink-soft);font-size:1.02rem;max-width:60ch}
+.facts{display:flex;flex-wrap:wrap;gap:.5rem}
+.fact{
+  display:flex;align-items:baseline;gap:.5rem;
+  border:1px solid var(--rule);border-radius:3px;background:var(--surface);
+  padding:.4rem .7rem;font-size:.8rem;
+}
+.fact b{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.66rem;
+  letter-spacing:.09em;text-transform:uppercase;color:var(--faint);font-weight:600;
+}
+.fact span{color:var(--ink-soft)}
+
+/* ── セクション ───────────────────────────── */
+section{margin-bottom:3.25rem;scroll-margin-top:2rem}
+.shead{display:flex;align-items:baseline;gap:.75rem;margin:0 0 1.1rem}
+.shead .num{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:600;
+  font-size:.78rem;color:var(--accent);font-variant-numeric:tabular-nums;
+  padding-top:.2rem;flex:none;
+}
+.shead h2{
+  font-family:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN",sans-serif;
+  font-weight:700;font-size:1.42rem;line-height:1.35;margin:0;text-wrap:balance;
+}
+h3{
+  font-family:"IBM Plex Sans JP",sans-serif;font-weight:600;font-size:1.02rem;
+  margin:2rem 0 .7rem;color:var(--ink);
+}
+p{margin:0 0 1rem;max-width:68ch}
+main ul,main ol{margin:0 0 1rem;padding-left:1.25rem;max-width:68ch}
+main li{margin-bottom:.45rem}
+main li::marker{color:var(--faint)}
+strong{font-weight:600;color:var(--ink)}
+a{color:var(--accent);text-underline-offset:.18em;text-decoration-thickness:1px}
+
+/* ── コード ───────────────────────────────── */
+code{
+  font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,monospace;
+  font-size:.86em;background:var(--code-bg);border:1px solid var(--rule-soft);
+  padding:.1em .34em;border-radius:3px;color:var(--ink-soft);
+  word-break:break-word;
+}
+.block{
+  position:relative;margin:0 0 1.25rem;background:var(--code-bg);
+  border:1px solid var(--rule);border-radius:5px;overflow:hidden;
+}
+.block .lang{
+  position:absolute;top:0;right:0;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.62rem;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--faint);
+  padding:.4rem .7rem;pointer-events:none;
+}
+.block pre{
+  margin:0;padding:1rem 1.1rem;overflow-x:auto;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:.8rem;line-height:1.75;color:var(--ink-soft);
+  -webkit-overflow-scrolling:touch;
+}
+.block pre code{background:none;border:0;padding:0;font-size:inherit;color:inherit}
+.tok-c{color:var(--tok-c);font-style:italic}
+.tok-s{color:var(--tok-s)}
+.tok-k{color:var(--tok-k)}
+
+/* ── 表 ───────────────────────────────────── */
+.tw{overflow-x:auto;margin:0 0 1.25rem;border:1px solid var(--rule);border-radius:5px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.86rem;min-width:34rem}
+th,td{padding:.62rem .85rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule-soft)}
+thead th{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:600;
+  font-size:.66rem;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--faint);background:var(--surface-2);white-space:nowrap;
+  border-bottom:1px solid var(--rule);
+}
+tbody tr:last-child td{border-bottom:0}
+td.num,th.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+td code{font-size:.8rem}
+.verb{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;font-weight:600;
+  letter-spacing:.04em;color:var(--accent);white-space:nowrap;
+}
+
+/* ── コールアウト ─────────────────────────── */
+.note{
+  border:1px solid var(--rule);border-left:3px solid var(--accent);
+  background:var(--surface);border-radius:0 5px 5px 0;
+  padding:.95rem 1.1rem;margin:0 0 1.25rem;
+}
+.note.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.note p:last-child,.note ul:last-child,.note li:last-child{margin-bottom:0}
+.note .tag{
+  display:block;font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:.64rem;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--accent);font-weight:600;margin-bottom:.4rem;
+}
+.note.warn .tag{color:var(--warn)}
+
+/* ── 図 ───────────────────────────────────── */
+.figure{margin:0 0 1.5rem;overflow-x:auto;border:1px solid var(--rule);border-radius:5px;background:var(--surface);padding:1.5rem 1.25rem}
+.figure svg{display:block;width:100%;height:auto;min-width:30rem}
+.figure figcaption{margin-top:.9rem;font-size:.78rem;color:var(--muted);text-align:center}
+
+/* ── フェーズのタイムライン ───────────────── */
+.phases{list-style:none;margin:0 0 1.25rem;padding:0;max-width:none}
+.phases li{
+  display:grid;grid-template-columns:2.4rem 1fr;gap:1rem;
+  padding:.75rem 0;border-bottom:1px solid var(--rule-soft);margin:0;
+}
+.phases li:last-child{border-bottom:0}
+.phases .p{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:600;font-size:.74rem;
+  color:var(--accent);background:var(--accent-soft);border-radius:3px;
+  height:1.55rem;display:grid;place-items:center;margin-top:.15rem;
+}
+.phases b{display:block;font-weight:600;margin-bottom:.15rem}
+.phases span{display:block;font-size:.83rem;color:var(--muted)}
+
+/* ── チェックリスト ───────────────────────── */
+.checks{list-style:none;margin:0 0 1rem;padding:0;max-width:68ch}
+.checks li{
+  position:relative;padding-left:1.5rem;margin-bottom:.55rem;font-size:.92rem;
+}
+.checks li::before{
+  content:"";position:absolute;left:.15rem;top:.72em;
+  width:.4rem;height:.4rem;border:1px solid var(--accent-line);border-radius:1px;
+}
+
+/* ── 出典 ─────────────────────────────────── */
+.sources{list-style:none;padding:0;margin:0;max-width:68ch}
+.sources li{margin-bottom:.5rem;font-size:.87rem}
+.sources a{text-decoration:none;border-bottom:1px solid var(--accent-line)}
+.sources a:hover{border-bottom-color:var(--accent)}
+
+footer{
+  margin-top:3rem;padding-top:1.5rem;border-top:1px solid var(--rule);
+  font-size:.78rem;color:var(--faint);
+  font-family:"IBM Plex Mono",ui-monospace,monospace;letter-spacing:.03em;
+}
+
+/* ── 狭い画面 ─────────────────────────────── */
+@media (max-width:64rem){
+  .shell{grid-template-columns:1fr}
+  .rail{
+    position:static;height:auto;border-right:0;border-bottom:1px solid var(--rule);
+    padding:1.75rem 1.5rem;
+  }
+  .toc{flex-direction:row;flex-wrap:wrap;gap:.25rem}
+  .toc a{border-left:0;border-bottom:2px solid transparent;padding:.3rem .55rem}
+  .toc a.on{border-left-color:transparent;border-bottom-color:var(--accent)}
+  .themebtn{margin-top:1rem}
+  main{padding:2rem 1.35rem 4rem}
+}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+
+<div class="shell">
+  <nav class="rail" aria-label="目次">
+    <div class="brand">
+      <b>pic<i>VIew</i></b>
+      <span>構成設計書</span>
+    </div>
+    <ul class="toc" id="toc">
+      <li><a href="#s1"><em>01</em>全体アーキテクチャ</a></li>
+      <li><a href="#s2"><em>02</em>技術選定</a></li>
+      <li><a href="#s3"><em>03</em>ディレクトリ構成</a></li>
+      <li><a href="#s4"><em>04</em>データモデル</a></li>
+      <li><a href="#s5"><em>05</em>API 設計</a></li>
+      <li><a href="#s6"><em>06</em>匿名ID方式</a></li>
+      <li><a href="#s7"><em>07</em>画像アップロード</a></li>
+      <li><a href="#s8"><em>08</em>Hono RPC</a></li>
+      <li><a href="#s9"><em>09</em>設定ファイル</a></li>
+      <li><a href="#s10"><em>10</em>制限値</a></li>
+      <li><a href="#s11"><em>11</em>実装フェーズ</a></li>
+      <li><a href="#s12"><em>12</em>評価チェックリスト</a></li>
+      <li><a href="#s13"><em>13</em>未決事項</a></li>
+      <li><a href="#s14"><em>14</em>接続元の記録</a></li>
+      <li><a href="#src"><em>—</em>出典</a></li>
+    </ul>
+    <button class="themebtn" id="themebtn" type="button">テーマ切替</button>
+  </nav>
+
+  <main>
+    <header class="masthead">
+      <h1>picVIew 構成設計書</h1>
+      <p class="lede">写真アップロードサイト（Hono + Vite + React + Cloudflare Workers）。実運用の完成度より、Hono の機能を一通り触れる形を優先した設計。</p>
+      <div class="facts">
+        <div class="fact"><b>目的</b><span>Hono の使用感テスト</span></div>
+        <div class="fact"><b>認証</b><span>匿名ID（署名付き Cookie）</span></div>
+        <div class="fact"><b>保存先</b><span>D1 のみ（R2 不使用）</span></div>
+        <div class="fact"><b>構成</b><span>単一 Worker</span></div>
+        <div class="fact"><b>記録</b><span>IP・端末・ブラウザ</span></div>
+        <div class="fact"><b>更新</b><span>2026-08-24</span></div>
+      </div>
+    </header>
+
+    <div class="note warn">
+      <span class="tag">改訂 2026-08-20</span>
+      <p>当初は画像を R2 に置く設計だったが、R2 は無料枠内でもサブスクリプション登録（＝支払い方法の登録）が必要なため、<strong>課金対象を一切持たない</strong> D1 のみ構成に変更した。差分は §7 と §13 にまとめている。</p>
+    </div>
+
+    <!-- 1 ─────────────────────────────────── -->
+    <section id="s1">
+      <div class="shead"><span class="num">01</span><h2>全体アーキテクチャ</h2></div>
+
+      <figure class="figure">
+        <svg viewBox="0 0 860 300" role="img" aria-label="ブラウザから単一の Cloudflare Worker を経由して D1 に至る構成図">
+          <defs>
+            <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--accent-line)"/>
+            </marker>
+          </defs>
+
+          <!-- Browser -->
+          <rect x="8" y="112" width="104" height="58" rx="4" fill="var(--surface-2)" stroke="var(--rule)"/>
+          <text x="60" y="146" text-anchor="middle" font-family="IBM Plex Sans JP, sans-serif" font-size="13" fill="var(--ink)">Browser</text>
+
+          <line x1="116" y1="141" x2="176" y2="141" stroke="var(--accent-line)" stroke-width="1.5" marker-end="url(#ar)"/>
+
+          <!-- Worker -->
+          <rect x="182" y="26" width="424" height="230" rx="6" fill="var(--surface)" stroke="var(--accent-line)" stroke-width="1.5"/>
+          <text x="200" y="50" font-family="IBM Plex Mono, monospace" font-size="10" letter-spacing="1.4" fill="var(--faint)">CLOUDFLARE WORKER（単一）</text>
+
+          <rect x="200" y="64" width="388" height="52" rx="4" fill="var(--surface-2)" stroke="var(--rule)"/>
+          <text x="216" y="86" font-family="IBM Plex Sans JP, sans-serif" font-size="12.5" fill="var(--ink)">Static Assets</text>
+          <text x="216" y="104" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">/  /post/:id  …  →  React SPA</text>
+
+          <rect x="200" y="126" width="388" height="52" rx="4" fill="var(--surface-2)" stroke="var(--rule)"/>
+          <text x="216" y="148" font-family="IBM Plex Sans JP, sans-serif" font-size="12.5" fill="var(--ink)">Hono app</text>
+          <text x="216" y="166" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">/api/*  →  JSON API</text>
+
+          <rect x="200" y="188" width="388" height="52" rx="4" fill="var(--surface-2)" stroke="var(--rule)"/>
+          <text x="216" y="210" font-family="IBM Plex Sans JP, sans-serif" font-size="12.5" fill="var(--ink)">Hono app</text>
+          <text x="216" y="228" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="var(--muted)">/img/*  →  画像配信（D1 + edge cache）</text>
+
+          <line x1="610" y1="141" x2="676" y2="141" stroke="var(--accent-line)" stroke-width="1.5" marker-end="url(#ar)"/>
+
+          <!-- D1 -->
+          <rect x="682" y="56" width="170" height="170" rx="6" fill="var(--accent-soft)" stroke="var(--accent-line)" stroke-width="1.5"/>
+          <text x="767" y="88" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" letter-spacing="1.4" fill="var(--accent)">D1 (SQLite)</text>
+          <text x="702" y="112" font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--ink-soft)">users</text>
+          <text x="702" y="132" font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--ink-soft)">posts</text>
+          <text x="702" y="152" font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--ink-soft)">images</text>
+          <text x="702" y="172" font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--ink-soft)">reactions</text>
+          <text x="702" y="192" font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--ink-soft)">comments</text>
+          <text x="702" y="212" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="var(--accent)">↑ 画像実体も BLOB でここ</text>
+        </svg>
+        <figcaption>ストアは1つ。画像の実体も <code>images.data</code> に入るため、外部オブジェクトストレージを持たない。</figcaption>
+      </figure>
+
+      <h3>なぜ単一 Worker か</h3>
+      <ul>
+        <li>CORS 設定が丸ごと不要（同一オリジン）。Cookie ベースの匿名IDが素直に効く</li>
+        <li><code>wrangler deploy</code> 一発。プレビュー URL も1つ</li>
+        <li><code>@cloudflare/vite-plugin</code> が dev で workerd を起動するので、<strong>開発時から本番と同じランタイム</strong>。D1 バインディングもローカルエミュレータで動く</li>
+      </ul>
+
+      <p>リクエストの振り分けは Workers Static Assets が担当する。<code>not_found_handling: "single-page-application"</code> を指定すると、静的ファイルに一致しないパスは <code>index.html</code> にフォールバックする。</p>
+
+      <div class="note warn">
+        <span class="tag">最大の落とし穴</span>
+        <p>これだけだと <code>/api/*</code> まで <code>index.html</code> に吸われて API が Worker に届かない。<code>run_worker_first</code> で API と画像配信を「資産探索より先」に回す必要がある。</p>
+      </div>
+    </section>
+
+    <!-- 2 ─────────────────────────────────── -->
+    <section id="s2">
+      <div class="shead"><span class="num">02</span><h2>技術選定</h2></div>
+      <div class="tw">
+        <table>
+          <thead><tr><th>レイヤ</th><th>採用</th><th>補足</th></tr></thead>
+          <tbody>
+            <tr><td>ランタイム</td><td>Cloudflare Workers</td><td><code>compatibility_flags: ["nodejs_compat"]</code></td></tr>
+            <tr><td>サーバFW</td><td>Hono v4</td><td>RPC・zValidator・cookie ヘルパを使う</td></tr>
+            <tr><td>ビルド</td><td>Vite 7 + <code>@cloudflare/vite-plugin</code></td><td>クライアント／Worker を同時にビルド</td></tr>
+            <tr><td>UI</td><td>React 19 + TypeScript</td><td>SPA（SSR なし。まずは単純さ優先）</td></tr>
+            <tr><td>ルーティング</td><td>React Router v7（宣言モード）</td><td>ページ3枚程度なので軽量に</td></tr>
+            <tr><td>データ取得</td><td>TanStack Query v5</td><td>楽観的更新・無限スクロールが楽</td></tr>
+            <tr><td>API クライアント</td><td><code>hono/client</code>（<code>hc</code>）</td><td><strong>今回の目玉。型をサーバから直接共有</strong></td></tr>
+            <tr><td>バリデーション</td><td>Zod + <code>@hono/zod-validator</code></td><td>スキーマを <code>src/shared/</code> で前後共有</td></tr>
+            <tr><td>DB</td><td>D1 (SQLite)</td><td>生 SQL + <code>prepare().bind()</code>。ORM は入れない</td></tr>
+            <tr><td>画像の保存先</td><td>D1 の BLOB 列</td><td>R2 を使わない。1行 2MB 上限に注意</td></tr>
+            <tr><td>スタイル</td><td>Tailwind CSS v4</td><td>Vite プラグイン</td></tr>
+            <tr><td>テスト</td><td>Vitest + <code>@cloudflare/vitest-pool-workers</code></td><td><code>app.request()</code> でルート単体テスト</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">
+        <span class="tag">ORM を入れない理由</span>
+        <p>今回は Hono の感触を見るのが目的で、D1 の <code>batch()</code> や <code>prepare()</code> の生の挙動も含めて確認したいため。後から Drizzle に載せ替えても DB スキーマは変わらない。</p>
+      </div>
+    </section>
+
+    <!-- 3 ─────────────────────────────────── -->
+    <section id="s3">
+      <div class="shead"><span class="num">03</span><h2>ディレクトリ構成</h2></div>
+      <div class="block"><span class="lang">tree</span><pre><code data-lang="tree">picVIew/
+├─ src/
+│  ├─ client/                    # React SPA
+│  │  ├─ main.tsx                # entry
+│  │  ├─ App.tsx                 # Router
+│  │  ├─ api.ts                  # hc&lt;AppType&gt; クライアント
+│  │  ├─ routes/
+│  │  │  ├─ Feed.tsx             # 一覧（無限スクロール）
+│  │  │  ├─ PostDetail.tsx       # 詳細（コメント欄）
+│  │  │  └─ NewPost.tsx          # 投稿フォーム
+│  │  ├─ components/
+│  │  │  ├─ PostCard.tsx
+│  │  │  ├─ ImageGrid.tsx        # 1〜4枚のレイアウト切替
+│  │  │  ├─ Uploader.tsx         # D&amp;D + プレビュー + 並べ替え
+│  │  │  ├─ ReactionBar.tsx
+│  │  │  └─ CommentList.tsx
+│  │  └─ lib/
+│  │     ├─ resizeImage.ts       # canvas でリサイズ + WebP 変換
+│  │     └─ queries.ts           # TanStack Query hooks
+│  │
+│  ├─ server/                    # Hono
+│  │  ├─ index.ts                # Worker entry / AppType export
+│  │  ├─ routes/
+│  │  │  ├─ posts.ts             # 投稿・リアクション・コメント投稿
+│  │  │  ├─ comments.ts          # コメント削除
+│  │  │  ├─ me.ts
+│  │  │  └─ images.ts            # /img/:id.:ext
+│  │  ├─ middleware/
+│  │  │  ├─ anonId.ts            # 署名付き Cookie で匿名ID発行
+│  │  │  └─ rateLimit.ts
+│  │  ├─ db/
+│  │  │  ├─ posts.ts             # クエリ関数（data 列は触らない）
+│  │  │  ├─ images.ts            # 画像実体の取り出し専用
+│  │  │  ├─ comments.ts
+│  │  │  └─ reactions.ts
+│  │  └─ lib/
+│  │     ├─ images.ts            # MIME 判定 / BLOB 正規化
+│  │     ├─ validator.ts         # zValidator ラッパ
+│  │     ├─ waitUntil.ts         # executionCtx の安全ラッパ
+│  │     └─ errors.ts            # HTTPException 変換
+│  │
+│  └─ shared/                    # 前後で共有
+│     ├─ schema.ts               # Zod スキーマ
+│     ├─ types.ts                # DTO 型
+│     └─ constants.ts            # MAX_IMAGES=4, EMOJIS, 上限値
+│
+├─ migrations/0001_init.sql
+├─ test/api.test.ts              # app.request() によるルートテスト
+├─ index.html
+├─ vite.config.ts
+├─ vitest.config.ts
+├─ wrangler.jsonc
+├─ tsconfig.json
+└─ package.json</code></pre></div>
+    </section>
+
+    <!-- 4 ─────────────────────────────────── -->
+    <section id="s4">
+      <div class="shead"><span class="num">04</span><h2>データモデル（D1）</h2></div>
+      <div class="block"><span class="lang">sql</span><pre><code data-lang="sql">-- 匿名ユーザー（接続元の最終値も同じ行に上書きで持つ / 0002 で追加）
+CREATE TABLE users (
+  id           TEXT PRIMARY KEY,          -- UUID v4
+  display_name TEXT NOT NULL,             -- 「ゆかいなカワウソ」等を自動生成、後から変更可
+  created_at   INTEGER NOT NULL,          -- unixtime ms
+
+  last_seen_at  INTEGER,                  -- 最終アクセス
+  access_count  INTEGER NOT NULL DEFAULT 0,
+  last_ip       TEXT,                     -- 生 IP（個人情報。取り扱い注意）
+  last_ip_hash  TEXT,                     -- HMAC-SHA256 先頭16桁。集計用
+  last_country  TEXT, last_region TEXT, last_city TEXT,
+  last_timezone TEXT, last_asn    TEXT,   -- すべて request.cf 由来
+  last_device   TEXT,                     -- desktop / mobile / tablet
+  last_os       TEXT, last_browser TEXT,  -- Client Hints 優先、無ければ UA から推定
+  last_model    TEXT,                     -- 機種名（Client Hints が取れたときだけ）
+  last_ua       TEXT                      -- User-Agent 生値（512字で切る）
+);
+CREATE INDEX idx_users_last_seen ON users(last_seen_at DESC);
+CREATE INDEX idx_users_ip_hash   ON users(last_ip_hash);
+
+-- 投稿
+CREATE TABLE posts (
+  id         TEXT PRIMARY KEY,
+  author_id  TEXT NOT NULL REFERENCES users(id),
+  caption    TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER                      -- 論理削除
+);
+CREATE INDEX idx_posts_feed ON posts(created_at DESC, id DESC) WHERE deleted_at IS NULL;
+
+-- 画像（1投稿につき最大4行）実体もこの行に BLOB として持つ
+CREATE TABLE images (
+  id           TEXT PRIMARY KEY,
+  post_id      TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  position     INTEGER NOT NULL,          -- 0..3 表示順
+  data         BLOB NOT NULL,             -- 画像そのもの（D1 の 1行 2MB 上限に注意）
+  hash         TEXT NOT NULL,             -- SHA-256 先頭16桁。ETag に使う
+  width        INTEGER NOT NULL,
+  height       INTEGER NOT NULL,
+  content_type TEXT NOT NULL,
+  size         INTEGER NOT NULL,
+  UNIQUE(post_id, position)
+);
+CREATE INDEX idx_images_post ON images(post_id, position);
+
+-- リアクション（トグル。同一ユーザーが複数種の絵文字を付けられる）
+CREATE TABLE reactions (
+  post_id    TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id    TEXT NOT NULL REFERENCES users(id),
+  emoji      TEXT NOT NULL,               -- constants.ts の固定6種のみ許可
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, user_id, emoji)
+);
+CREATE INDEX idx_reactions_post ON reactions(post_id);
+
+-- コメント
+CREATE TABLE comments (
+  id         TEXT PRIMARY KEY,
+  post_id    TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  author_id  TEXT NOT NULL REFERENCES users(id),
+  body       TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX idx_comments_post ON comments(post_id, created_at);</code></pre></div>
+
+      <h3>設計メモ</h3>
+      <ul>
+        <li><code>reactions</code> は複合主キーでトグルの冪等性を担保（<code>INSERT … ON CONFLICT DO NOTHING</code> / <code>DELETE</code>）</li>
+        <li>集計は都度 <code>GROUP BY emoji</code>。件数が増えたら <code>posts.reaction_count</code> の非正規化カラムを足す（今回は不要）</li>
+        <li>投稿は論理削除だが、<strong>画像行は同じ <code>batch()</code> で物理削除</strong>する。D1 の容量が実質の上限なので、消した投稿の BLOB を残す余裕がない</li>
+        <li>D1 に <code>BEGIN/COMMIT</code> はない。複数文の原子性は <code>db.batch([…])</code> で担保する</li>
+        <li>接続元の記録は<strong>履歴を残さず1行に上書き</strong>する。無料枠の書き込みは 10万行/日なので、閲覧のたびに <code>UPDATE</code> すると枠を食い潰す。実際に書くのは「10分経過」または「IP/UA が変化」したときだけ</li>
+        <li>追跡用の列は <strong>API へ一切出さない</strong>。<code>c.set('user', …)</code> に渡すのは <code>id</code> と <code>displayName</code> だけ。ここに混ぜると投稿の <code>author</code> 経由で他人の IP が漏れる</li>
+      </ul>
+
+      <div class="note warn">
+        <span class="tag">一覧クエリで data 列を SELECT しない</span>
+        <p>12件 × 4枚 × 200KB ≒ 10MB を1リクエストで読むことになる。SQLite は大きな BLOB をオーバーフローページに置くので、列を選ばなければ読み取りコストもかからない。<code>data</code> に触るのは <code>db/images.ts</code> の1関数だけに閉じている。</p>
+      </div>
+    </section>
+
+    <!-- 5 ─────────────────────────────────── -->
+    <section id="s5">
+      <div class="shead"><span class="num">05</span><h2>API 設計</h2></div>
+      <p>すべて <code>/api</code> プレフィックス。<code>hono/client</code> で型付きに呼ぶ。</p>
+      <div class="tw">
+        <table>
+          <thead><tr><th class="num">Method</th><th>Path</th><th>内容</th></tr></thead>
+          <tbody>
+            <tr><td class="verb">GET</td><td><code>/api/me</code></td><td>匿名ID・表示名を返す（Cookie が無ければミドルウェアが発行）</td></tr>
+            <tr><td class="verb">PATCH</td><td><code>/api/me</code></td><td>表示名変更</td></tr>
+            <tr><td class="verb">GET</td><td><code>/api/posts?cursor=&amp;limit=</code></td><td>一覧。カーソルページング</td></tr>
+            <tr><td class="verb">POST</td><td><code>/api/posts</code></td><td>投稿作成（multipart）</td></tr>
+            <tr><td class="verb">GET</td><td><code>/api/posts/:id</code></td><td>詳細（画像・リアクション集計・コメント込み）</td></tr>
+            <tr><td class="verb">PATCH</td><td><code>/api/posts/:id</code></td><td>caption 編集（本人のみ）</td></tr>
+            <tr><td class="verb">DELETE</td><td><code>/api/posts/:id</code></td><td>論理削除（本人のみ）</td></tr>
+            <tr><td class="verb">PUT</td><td><code>/api/posts/:id/reactions</code></td><td>リアクションの付与/解除（<code>{ emoji, active }</code>）</td></tr>
+            <tr><td class="verb">GET</td><td><code>/api/posts/:id/comments</code></td><td>コメント一覧（削除済み投稿は 404）</td></tr>
+            <tr><td class="verb">POST</td><td><code>/api/posts/:id/comments</code></td><td>コメント投稿</td></tr>
+            <tr><td class="verb">DELETE</td><td><code>/api/comments/:id</code></td><td>コメント削除（本人のみ）</td></tr>
+            <tr><td class="verb">GET</td><td><code>/img/:id.:ext</code></td><td>D1 から画像を返す（API 外・長期キャッシュ）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>ページング</h3>
+      <p><code>cursor = base64(created_at + ':' + id)</code> の複合カーソル。<code>WHERE (created_at, id) &lt; (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?</code>。OFFSET は使わないので、ページング中に新規投稿が入っても行がずれない。</p>
+
+      <h3>レスポンス例 <code>GET /api/posts</code></h3>
+      <div class="block"><span class="lang">jsonc</span><pre><code data-lang="jsonc">{
+  "items": [{
+    "id": "p_01j…",
+    "caption": "散歩中の一枚",
+    "createdAt": 1755500000000,
+    "author": { "id": "u_…", "displayName": "ゆかいなカワウソ" },
+    "images": [{ "id": "i_…", "url": "/img/i_01j….webp", "width": 1200, "height": 800 }],
+    "reactions": { "👍": 3, "❤️": 1 },   // 集計
+    "myReactions": ["👍"],                 // 自分が押したもの
+    "commentCount": 2,
+    "isMine": false
+  }],
+  "nextCursor": "MTc1NTQ…"
+}</code></pre></div>
+    </section>
+
+    <!-- 6 ─────────────────────────────────── -->
+    <section id="s6">
+      <div class="shead"><span class="num">06</span><h2>匿名ID方式</h2></div>
+      <div class="block"><span class="lang">ts</span><pre><code data-lang="ts">// src/server/middleware/anonId.ts の方針
+// 1. 署名付き Cookie を読む（hono/cookie の getSignedCookie）
+// 2. 無ければ crypto.randomUUID() で発行 → users に INSERT → setSignedCookie
+//    { httpOnly: true, secure: true, sameSite: 'Lax', maxAge: 400日, path: '/' }
+// 3. c.set('user', { id, displayName }) で下流に渡す</code></pre></div>
+
+      <ul>
+        <li>署名鍵は <code>wrangler secret put COOKIE_SECRET</code>。改ざんで他人になりすませないようにする</li>
+        <li>Hono の <code>Variables</code> ジェネリクスに <code>user</code> を登録しておくと、<code>c.get('user')</code> が全ルートで型付きになる。<strong>この型伝播の気持ちよさが Hono の見どころのひとつ</strong></li>
+      </ul>
+
+      <div class="block"><span class="lang">ts</span><pre><code data-lang="ts">type Env = {
+  Bindings: { DB: D1Database; COOKIE_SECRET: string }
+  Variables: { user: { id: string; displayName: string } }
+}
+const app = new Hono&lt;Env&gt;()</code></pre></div>
+
+      <p>割り切り: Cookie を消せば別人になれる。テスト用途なので許容。所有権チェック（本人のみ削除可）は <code>author_id === c.get('user').id</code> で行う。</p>
+    </section>
+
+    <!-- 7 ─────────────────────────────────── -->
+    <section id="s7">
+      <div class="shead"><span class="num">07</span><h2>画像アップロードのフロー</h2></div>
+      <p>方式は <strong>Worker 経由の multipart POST → D1 の BLOB 列に格納</strong>。</p>
+
+      <div class="block"><span class="lang">flow</span><pre><code data-lang="tree">[Client]
+ 1. ファイル選択（accept="image/*" multiple, 最大4枚）
+ 2. resizeImage(): createImageBitmap → OffscreenCanvas
+    - 長辺 1200px に縮小
+    - canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
+    - 目安 100〜250KB/枚。EXIF が落ちるので位置情報の漏洩対策も兼ねる
+ 3. FormData に caption + images[] を詰めて POST /api/posts
+
+[Worker / Hono]
+ 4. await c.req.parseBody({ all: true })  → images を File[] に正規化
+ 5. 検証: 枚数 ≤ 4 / 各 ≤ 1MB / MIME が image/{jpeg,png,webp}
+    ※ ファイル先頭バイトのマジックナンバーも見る（Content-Type は自己申告）
+ 6. 各ファイルの SHA-256 先頭16桁を取る（ETag 用）
+ 7. DB.batch([ INSERT posts, INSERT images x N ])  ← これで完了</code></pre></div>
+
+      <div class="note">
+        <span class="tag">D1 のみにしたことで得たもの</span>
+        <p>書き込みが1回の <code>batch()</code> に収まり<strong>本当に原子的になった</strong>。R2 構成では「R2 に置く → D1 に書く → 失敗したら R2 を消す」という補償処理が必要で、孤児オブジェクトという概念が常につきまとっていた。それが丸ごと消える。</p>
+      </div>
+
+      <h3>代わりに引き受けた制約</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>制約</th><th class="num">値</th><th>対応</th></tr></thead>
+          <tbody>
+            <tr><td>D1 の1行あたり最大サイズ</td><td class="num">2,000,000 バイト</td><td>受け入れ上限を 1MB に設定</td></tr>
+            <tr><td>D1 の DB 容量（無料）</td><td class="num">500 MB / DB</td><td>長辺 1200px に圧縮、削除時に BLOB も物理削除</td></tr>
+            <tr><td>D1 の読み取り行数（無料）</td><td class="num">500万行 / 日</td><td><code>/img</code> をエッジキャッシュに載せる</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>1枚 150KB 前後なので、<strong>500MB でおよそ3,000枚</strong>が目安。</p>
+
+      <h3>画像配信 <code>GET /img/:id.:ext</code></h3>
+      <ul>
+        <li><code>Cache-Control: public, max-age=600</code>。<strong>immutable は付けない</strong>。投稿は削除できるのに immutable を付けると、削除後もブラウザとエッジが最長1年配信し続ける。workers.dev には purge API が無く、Cache API の <code>delete</code> は処理したコロにしか効かないため TTL でしか窓を縮められない</li>
+        <li>キャッシュキーは<strong>拡張子もクエリも落とした正規形</strong>。生 URL を鍵にすると <code>?x=1</code> を変えるだけで無限の別エントリを作られ、キャッシュが D1 の読み取り枠を守れない。許可外の拡張子は 404</li>
+        <li><code>ETag</code> は <code>images.hash</code>（SHA-256 先頭16桁）。<code>If-None-Match</code> で 304 を返す</li>
+        <li>Worker 内で <code>caches.default</code> を使いエッジキャッシュにも載せる。R2 構成では容量対策だったが、<strong>D1 構成ではキャッシュミスが D1 の行読み取りに直結する</strong>ので、ここのキャッシュは実質の生命線になった</li>
+        <li>拡張子はダウンロード時の見栄え用。ルーティングでは無視し、<code>content_type</code> 列を正とする</li>
+      </ul>
+
+      <div class="note warn">
+        <span class="tag">D1 の BLOB は number[] で返ることがある</span>
+        <p>ローカルとリモートで揺れる既知の差分。<code>toArrayBuffer()</code> で ArrayBuffer / TypedArray / number[] のどれでも受けられるようにしている。これを忘れると<strong>「200 は返るのに画像が壊れている」</strong>という、ステータスコードでは検知できない壊れ方をする。</p>
+      </div>
+    </section>
+
+    <!-- 8 ─────────────────────────────────── -->
+    <section id="s8">
+      <div class="shead"><span class="num">08</span><h2>Hono RPC による型共有</h2></div>
+      <div class="block"><span class="lang">ts</span><pre><code data-lang="ts">// src/server/index.ts
+const routes = app
+  .route('/api/me', me)
+  .route('/api/posts', posts)
+  .route('/api/comments', comments)
+export type AppType = typeof routes
+export default app</code></pre></div>
+
+      <div class="block"><span class="lang">ts</span><pre><code data-lang="ts">// src/client/api.ts
+import { hc } from 'hono/client'
+import type { AppType } from '../server'
+export const api = hc&lt;AppType&gt;('/').api
+
+// 使用例（パス・パラメータ・レスポンス全部が型付き）
+const res = await api.posts[':id'].$get({ param: { id } })
+if (!res.ok) throw await toError(res)   // ここで 400 の分岐が消える
+const { post } = await res.json()       // post は完全に型付き</code></pre></div>
+
+      <h3>既知の落とし穴</h3>
+      <ul>
+        <li>ルート定義をチェーン（<code>.route().route()</code>）で書かないと型が積み上がらない</li>
+        <li>ルートが増えると <code>tsc</code> が重くなる。遅くなったら「型だけ <code>.d.ts</code> に事前コンパイルして import する」公式の回避策を使う</li>
+        <li>クライアントは <code>src/server</code> を<strong>型としてのみ</strong> import する（<code>import type</code>）。値を import すると Worker コードがバンドルに混入する</li>
+        <li><code>hc</code> が返すのは <code>ClientResponse</code> であって <code>Response</code> ではない（<code>webSocket</code> / <code>cf</code> を持たない）。<code>Response</code> を引数に取る共通ヘルパを書くと全箇所で型エラーになる</li>
+      </ul>
+    </section>
+
+    <!-- 9 ─────────────────────────────────── -->
+    <section id="s9">
+      <div class="shead"><span class="num">09</span><h2>設定ファイル</h2></div>
+
+      <h3>wrangler.jsonc</h3>
+      <div class="block"><span class="lang">jsonc</span><pre><code data-lang="jsonc">{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "honopicturelogview",
+  "main": "./src/server/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "single-page-application",
+    // これが無いと /api/* まで index.html にフォールバックして API が死ぬ
+    "run_worker_first": ["/api/*", "/img/*"]
+  },
+
+  "observability": { "enabled": true },
+
+  "d1_databases": [
+    { "binding": "DB", "database_name": "picview",
+      "database_id": "&lt;id&gt;", "migrations_dir": "migrations" }
+  ],
+
+  // COOKIE_SECRET は vars に書かない。
+  // vars に同名キーがあると deploy のたびに secret が平文で上書きされる。
+  //   本番     : wrangler secret put COOKIE_SECRET
+  //   ローカル : .dev.vars
+  "vars": {}
+}</code></pre></div>
+
+      <h3>vite.config.ts</h3>
+      <div class="block"><span class="lang">ts</span><pre><code data-lang="ts">import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { cloudflare } from '@cloudflare/vite-plugin'
+
+export default defineConfig({
+  plugins: [react(), tailwindcss(), cloudflare()],
+})</code></pre></div>
+
+      <h3>主なコマンド</h3>
+      <div class="block"><span class="lang">bash</span><pre><code data-lang="bash">npm run dev                  # vite（workerd + D1 ローカルエミュレータ込み）
+npm run build                # wrangler types → tsc → vite build
+npm test                     # app.request() によるルートテスト
+npm run preview              # 本番相当をローカル確認
+npm run db:migrate:local     # wrangler d1 migrations apply DB --local
+npm run db:migrate:remote    # wrangler d1 migrations apply DB --remote
+npm run deploy               # vite build && wrangler deploy</code></pre></div>
+
+      <div class="note warn">
+        <span class="tag">CI で必ず踏む</span>
+        <p><code>worker-configuration.d.ts</code> は <code>.gitignore</code> 対象なので CI には存在しない。<code>npm run build</code> の先頭で <code>wrangler types</code> を実行して生成している。これが無いと <code>Cannot find name 'D1Database'</code> で型チェックに失敗する。</p>
+      </div>
+    </section>
+
+    <!-- 10 ────────────────────────────────── -->
+    <section id="s10">
+      <div class="shead"><span class="num">10</span><h2>制限値</h2></div>
+      <p>すべて <code>src/shared/constants.ts</code> に集約し、クライアントの事前チェックとサーバの検証で同じ定数を参照する。「片方だけ緩い」状態を作らないため。</p>
+      <div class="tw">
+        <table>
+          <thead><tr><th>項目</th><th class="num">値</th></tr></thead>
+          <tbody>
+            <tr><td>1投稿の画像枚数</td><td class="num">1〜4枚</td></tr>
+            <tr><td>1枚の最大サイズ（受け入れ）</td><td class="num">1 MB</td></tr>
+            <tr><td>リサイズ後の長辺</td><td class="num">1200px / WebP q0.8</td></tr>
+            <tr><td>許可 MIME</td><td class="num">image/jpeg, image/png, image/webp</td></tr>
+            <tr><td>caption</td><td class="num">0〜500文字</td></tr>
+            <tr><td>コメント</td><td class="num">1〜500文字</td></tr>
+            <tr><td>表示名</td><td class="num">1〜24文字</td></tr>
+            <tr><td>リアクション絵文字</td><td class="num">👍 ❤️ 😂 😮 🎉 🔥 の6種固定</td></tr>
+            <tr><td>投稿レート制限</td><td class="num">1ユーザー 10件/時 ／ 同一IP 30件/時</td></tr>
+            <tr><td>コメントレート制限</td><td class="num">1ユーザー 30件/時 ／ 同一IP 90件/時</td></tr>
+            <tr><td>リアクションレート制限</td><td class="num">1ユーザー 200件/時 ／ 同一IP 600件/時</td></tr>
+            <tr><td>匿名IDの新規発行</td><td class="num">同一IP 20件/時</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>絵文字を固定リストにするのは、任意の文字列を許すと集計テーブルが汚れ、悪用の入り口にもなるため。<code>z.enum(EMOJIS)</code> で弾く。</p>
+    </section>
+
+    <!-- 11 ────────────────────────────────── -->
+    <section id="s11">
+      <div class="shead"><span class="num">11</span><h2>実装フェーズ</h2></div>
+      <ol class="phases">
+        <li><span class="p">0</span><div><b>scaffold</b><span>Vite + React + cloudflare plugin + Tailwind。<code>npm run dev</code> で SPA と API が同一オリジンで動く</span></div></li>
+        <li><span class="p">1</span><div><b>匿名ID の土台</b><span>D1 マイグレーション、anonId ミドルウェア、<code>/api/me</code>。リロードしても同じ ID になる</span></div></li>
+        <li><span class="p">2</span><div><b>投稿 CRUD（テキストのみ）</b><span>一覧 + hc クライアント + TanStack Query。フィードに投稿が並ぶ</span></div></li>
+        <li><span class="p">3</span><div><b>画像アップロード</b><span>クライアント圧縮 → D1 BLOB → <code>/img/*</code> 配信。4枚の投稿が表示され、リロードでキャッシュが効く</span></div></li>
+        <li><span class="p">4</span><div><b>リアクションとコメント</b><span>楽観的更新でトグルが即座に反映される</span></div></li>
+        <li><span class="p">5</span><div><b>仕上げ</b><span>無限スクロール、ライトボックス、エラー表示、レート制限</span></div></li>
+        <li><span class="p">6</span><div><b>テストとデプロイ</b><span><code>app.request()</code> によるルートテスト。本番 URL で動く</span></div></li>
+      </ol>
+      <p>Phase 0〜2 が Hono の中核（ルーティング・ミドルウェア・RPC・バリデータ）を一番濃く触る区間なので、ここは丁寧に。</p>
+    </section>
+
+    <!-- 12 ────────────────────────────────── -->
+    <section id="s12">
+      <div class="shead"><span class="num">12</span><h2>Hono の評価チェックリスト</h2></div>
+      <p>テストが目的なので、実装しながら以下を意識して見ると収穫が大きい。</p>
+      <ul class="checks">
+        <li><code>Hono&lt;{ Bindings; Variables }&gt;</code> の型がミドルウェア → ハンドラへどう伝播するか</li>
+        <li><code>zValidator('form'|'json'|'query'|'param', schema)</code> の書き味と、エラーレスポンスのカスタマイズ</li>
+        <li>RPC（<code>hc</code>）の型推論精度と、ルート数が増えたときの <code>tsc</code> の速度</li>
+        <li><code>c.req.parseBody({ all: true })</code> と <code>c.req.formData()</code> の使い分け</li>
+        <li><code>hono/cookie</code> の署名付き Cookie</li>
+        <li><code>hono/cache</code> ミドルウェアと <code>caches.default</code> の直接操作の差</li>
+        <li><code>HTTPException</code> + <code>app.onError()</code> によるエラー集約</li>
+        <li><code>app.request()</code> だけで（サーバを起動せずに）ルートテストが書けること</li>
+        <li><code>app.route()</code> によるルータ分割と、<code>basePath()</code> との違い</li>
+      </ul>
+    </section>
+
+    <!-- 13 ────────────────────────────────── -->
+    <section id="s13">
+      <div class="shead"><span class="num">13</span><h2>未決事項 / 後回しにしたこと</h2></div>
+      <ul>
+        <li><strong>SSR</strong>: 初期表示速度が気になるなら <code>jsxRenderer</code> + <code>vite-ssr-components</code> で SSR 化できるが、当面は SPA のまま</li>
+        <li><strong>画像の複数サイズ生成</strong>: サムネイル用の小さい版は作らない（1200px 一本）。一覧でも原寸を読むので、投稿数が増えるならサムネイル列を足すのが最初の改善点</li>
+        <li><strong>容量の監視</strong>: 無料プランは 500MB/DB。<code>SELECT SUM(size) FROM images</code> で使用量を見られるようにしておくと安心</li>
+        <li><strong>R2 への移行</strong>: 容量が足りなくなったら <code>images.data</code> を R2 に移して <code>r2_key</code> 列に差し替える。DTO（<code>PostImage</code>）と URL 形式は変わらないので、クライアントは無改修で済む</li>
+        <li><strong>通報・モデレーション</strong>: なし</li>
+        <li><strong>リアルタイム更新</strong>: Durable Objects + WebSocket は面白いがスコープ外</li>
+      </ul>
+    </section>
+
+    <!-- 14 ────────────────────────────────── -->
+    <section id="s14">
+      <div class="shead"><span class="num">14</span><h2>接続元の記録</h2></div>
+      <p><code>users</code> テーブルに、最終アクセス時の IP・地理・端末・ブラウザを1行上書きで記録する。履歴は残さない。</p>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th>取得元</th><th>列</th><th>備考</th></tr></thead>
+          <tbody>
+            <tr><td><code>cf-connecting-ip</code></td><td><code>last_ip</code> / <code>last_ip_hash</code></td><td>生 IP と、<code>COOKIE_SECRET</code> を鍵にした HMAC-SHA256 の先頭16桁</td></tr>
+            <tr><td><code>request.cf</code></td><td><code>last_country</code> ほか</td><td>国・地域・市・タイムゾーン・ASN。Cloudflare が付与</td></tr>
+            <tr><td>Client Hints</td><td><code>last_browser</code> / <code>last_os</code> / <code>last_model</code></td><td><code>sec-ch-ua-*</code>。取れればこちらを正とする</td></tr>
+            <tr><td>User-Agent</td><td>同上（フォールバック）</td><td>Client Hints が無いブラウザ向けの推定</td></tr>
+            <tr><td>—</td><td><code>last_seen_at</code> / <code>touch_count</code></td><td>最終アクセス時刻と更新回数（アクセス数ではない）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <span class="tag">書き込みを間引く</span>
+        <p>まず<strong>読み取りでは匿名IDを発行しない</strong>。<code>GET</code> のたびに <code>users</code> 行が増えると、1リクエスト = 1書き込みで無料枠（10万行/日）を使い切れてしまう。発行は最初の書き込みまで遅らせ、それまでは「ゲスト」として匿名で読む。</p>
+        <p>更新は「10分経過」または「IP / UA が変化」で行うが、変化検知だけだとデュアルスタックや CGNAT で接続元が揺れるクライアントが毎リクエスト <code>UPDATE</code> を起こす。<strong>1分のハードフロア</strong>を置き、理由によらずこれより短い間隔では書かない。書き込み自体も <code>waitUntil</code> に逃がしてレスポンスを待たせない。</p>
+      </div>
+
+      <div class="note">
+        <span class="tag">機種名には Accept-CH が要る</span>
+        <p><code>sec-ch-ua-model</code>（機種名）と <code>sec-ch-ua-platform-version</code> は高エントロピー Client Hints なのでサーバから要求が要る。さらに Chromium は <strong>トップレベルのナビゲーション応答でしか <code>Accept-CH</code> を解釈しない</strong>（"We only parse and persist Client Hints for the top-level document."）。<code>/api/*</code> の JSON に付けても永久に無視される。</p>
+        <p>そのため <code>index.html</code> を <code>ASSETS</code> バインディング経由で Worker から返し、そこに付けている。これで2回目のナビゲーションから高エントロピーヒントが届く。</p>
+      </div>
+
+      <div class="note warn">
+        <span class="tag">API へ出さない / 保持期間</span>
+        <p><code>c.set('user', …)</code> に渡すのは <code>id</code> と <code>displayName</code> だけに絞る。追跡用の値を混ぜると投稿の <code>author</code> オブジェクト経由で他人の IP が漏れる。<code>sec-ch-ua-*</code> はすべて詐称可能なので、保存前に64文字（UA は512文字）で切り詰める。<br>
+        また IP アドレスは日本の個人情報保護法・GDPR のいずれでも個人情報として扱われる。公開するならその旨の告知と、古い行から生 IP・UA を落とす運用を用意しておく。</p>
+      </div>
+
+      <div class="block"><span class="lang">bash</span><pre><code data-lang="bash">npm run db:users:local     # ローカルの記録を確認
+npm run db:users:remote    # 本番の記録を確認</code></pre></div>
+    </section>
+
+    <!-- Sources ───────────────────────────── -->
+    <section id="src">
+      <div class="shead"><span class="num">—</span><h2>出典</h2></div>
+      <ul class="sources">
+        <li><a href="https://hono.dev/docs/getting-started/cloudflare-workers-vite">Cloudflare Workers + Vite — Hono</a></li>
+        <li><a href="https://developers.cloudflare.com/workers/vite-plugin/">Vite plugin · Cloudflare Workers docs</a></li>
+        <li><a href="https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/">SPA routing · Cloudflare Workers docs</a></li>
+        <li><a href="https://developers.cloudflare.com/d1/platform/limits/">D1 limits · Cloudflare docs</a></li>
+        <li><a href="https://developers.cloudflare.com/workers/configuration/secrets/">Secrets · Cloudflare Workers docs</a></li>
+        <li><a href="https://github.com/yusukebe/hono-vite-react-stack">hono-vite-react-stack (yusukebe)</a></li>
+      </ul>
+    </section>
+
+    <footer>picVIew — Hono + Vite + React on Cloudflare Workers ／ 匿名投稿のテストサイト</footer>
+  </main>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ── 簡易ハイライト（コメント → 文字列 → キーワードの順に非重複で走査） ── */
+  var RE = {
+    sql:   /(--[^\n]*)|('(?:[^']|'')*')|\b(CREATE|TABLE|INDEX|PRIMARY|KEY|NOT|NULL|DEFAULT|REFERENCES|ON|DELETE|CASCADE|UNIQUE|TEXT|INTEGER|BLOB|WHERE|IS|SELECT|FROM|INSERT|INTO|VALUES|CONFLICT|DO|NOTHING|ORDER|BY|LIMIT|GROUP|COUNT|UPDATE|SET|AND|OR|DESC|ASC|IF|EXISTS)\b/g,
+    ts:    /(\/\/[^\n]*)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|\b(const|let|var|import|export|type|from|await|async|function|return|new|default|interface|if|throw)\b/g,
+    jsonc: /(\/\/[^\n]*)|("(?:[^"\\]|\\.)*")/g,
+    bash:  /(#[^\n]*)/g
+  };
+  function esc(s){
+    return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+  function paint(text, lang){
+    var re = RE[lang];
+    if(!re) return esc(text);
+    re.lastIndex = 0;
+    var out = "", last = 0, m;
+    while((m = re.exec(text)) !== null){
+      if(m[0] === ""){ re.lastIndex++; continue; }
+      out += esc(text.slice(last, m.index));
+      var cls = m[1] ? "c" : (m[2] ? "s" : "k");
+      out += '<span class="tok-' + cls + '">' + esc(m[0]) + "</span>";
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
+  }
+  document.querySelectorAll("pre code[data-lang]").forEach(function(el){
+    var lang = el.getAttribute("data-lang");
+    if(!RE[lang]) return;
+    el.innerHTML = paint(el.textContent, lang);
+  });
+
+  /* ── 目次のスクロール追従 ── */
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+  var map = {};
+  links.forEach(function(a){ map[a.getAttribute("href").slice(1)] = a; });
+  var sections = Array.prototype.slice.call(document.querySelectorAll("main section"));
+
+  function sync(){
+    var top = window.scrollY + 120, current = sections[0];
+    for(var i = 0; i < sections.length; i++){
+      if(sections[i].offsetTop <= top) current = sections[i];
+    }
+    links.forEach(function(a){ a.classList.remove("on"); });
+    if(current && map[current.id]) map[current.id].classList.add("on");
+
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var pct = h > 0 ? (window.scrollY / h) * 100 : 0;
+    document.getElementById("progress").style.width = pct + "%";
+  }
+  var ticking = false;
+  window.addEventListener("scroll", function(){
+    if(ticking) return;
+    ticking = true;
+    requestAnimationFrame(function(){ sync(); ticking = false; });
+  }, { passive: true });
+  window.addEventListener("resize", sync);
+  sync();
+
+  /* ── テーマ切替（既定は OS 追従） ── */
+  var root = document.documentElement;
+  document.getElementById("themebtn").addEventListener("click", function(){
+    var now = root.getAttribute("data-theme");
+    if(!now){
+      var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      now = dark ? "dark" : "light";
+    }
+    root.setAttribute("data-theme", now === "dark" ? "light" : "dark");
+  });
+})();
+</script>
+</body>
+</html>

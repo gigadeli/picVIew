@@ -107,7 +107,7 @@ async function hydrate(db: D1Database, rows: PostRow[], viewerId: string): Promi
     const list = imagesByPost.get(r.post_id) ?? []
     list.push({
       id: r.id,
-      // 画像IDは再利用されないので URL は不変 → immutable キャッシュが効く
+      // 拡張子は見栄え用。/img 側はこれを無視し、正規形でキャッシュキーを作る
       url: `/img/${r.id}.${r.ext}`,
       width: r.width,
       height: r.height,
@@ -277,15 +277,26 @@ export async function updateCaption(
 }
 
 /**
- * 投稿を論理削除し、画像の実体は即座に物理削除する。
+ * 投稿を論理削除し、ぶら下がる実体は即座に物理削除する。
  *
  * D1 の容量（無料プランで 500MB/DB）が実質の上限なので、
  * 削除された投稿の BLOB を残しておく余裕はない。
- * R2 構成では GC を後回しにできたが、ここでは同じ batch で消しきる。
+ * コメントとリアクションも、投稿が消えた後に参照される先が無いので同時に消す。
+ *
+ * 戻り値は削除した画像のID。呼び出し側がエッジキャッシュの掃除に使う。
  */
-export async function softDeletePost(db: D1Database, id: string): Promise<void> {
+export async function softDeletePost(db: D1Database, id: string): Promise<string[]> {
+  const { results } = await db
+    .prepare('SELECT id FROM images WHERE post_id = ?')
+    .bind(id)
+    .all<{ id: string }>()
+
   await db.batch([
     db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').bind(Date.now(), id),
     db.prepare('DELETE FROM images WHERE post_id = ?').bind(id),
+    db.prepare('DELETE FROM comments WHERE post_id = ?').bind(id),
+    db.prepare('DELETE FROM reactions WHERE post_id = ?').bind(id),
   ])
+
+  return results.map((r) => r.id)
 }

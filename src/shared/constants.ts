@@ -47,15 +47,43 @@ export type Emoji = (typeof EMOJIS)[number]
 export const FEED_PAGE_SIZE = 12
 export const FEED_PAGE_SIZE_MAX = 50
 
-/** レート制限（1時間あたり） */
+/**
+ * レート制限（1時間あたり）。
+ * ユーザー単位と IP 単位の両方に適用する。
+ * Cookie を捨てれば別人になれる以上、ユーザー単位だけでは制限にならない。
+ */
 export const RATE_LIMIT = {
   post: 10,
   comment: 30,
   reaction: 200,
 } as const
 
+/** 同一 IP からの上限（1時間あたり）。ユーザー単位より緩めに、しかし有限に */
+export const RATE_LIMIT_PER_IP = {
+  post: 30,
+  comment: 90,
+  reaction: 600,
+  /** 新規ユーザー発行数。Cookie 破棄による無限発行を止める */
+  signup: 20,
+} as const
+
+/** 追跡列の最大長。ヘッダは全部クライアント任意なので必ず切る */
+export const MAX_TRACKING_FIELD_LENGTH = 64
+export const MAX_UA_LENGTH = 512
+
+/**
+ * 画像のキャッシュ保持時間。
+ * 削除された画像がエッジに残り続ける窓でもあるため immutable は付けない。
+ * workers.dev には purge API が無く、Cache API の delete は
+ * リクエストを処理したコロにしか効かないため、TTL でしか縮められない。
+ */
+export const IMAGE_CACHE_MAX_AGE = 600
+
 export const COOKIE_NAME = 'picview_uid'
 export const COOKIE_MAX_AGE = 60 * 60 * 24 * 400 // 400日（ブラウザ上限）
+
+/** 画像 URL で受け付ける拡張子。これ以外は 404 にしてキャッシュキーを増やさせない */
+export const IMAGE_URL_EXTENSIONS = ['webp', 'png', 'jpg', 'jpeg'] as const
 
 /** 表示名の自動生成用 */
 export const NAME_ADJECTIVES = [
