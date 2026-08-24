@@ -27,10 +27,7 @@ export default function Feed() {
     return (
       <div className="space-y-4">
         {[0, 1].map((i) => (
-          <div
-            key={i}
-            className="h-72 animate-pulse rounded-2xl bg-ink-100 dark:bg-ink-800/50"
-          />
+          <div key={i} className="h-72 animate-pulse rounded-xl bg-ink-800/50" />
         ))}
       </div>
     )
@@ -38,7 +35,7 @@ export default function Feed() {
 
   if (error) {
     return (
-      <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
         フィードを取得できませんでした: {error.message}
       </p>
     )
@@ -48,11 +45,11 @@ export default function Feed() {
 
   if (posts.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-ink-200 px-6 py-12 text-center dark:border-ink-800">
-        <p className="text-sm text-ink-600 dark:text-ink-400">まだ投稿がありません。</p>
+      <div className="rounded-2xl border border-dashed border-ink-800 px-6 py-12 text-center">
+        <p className="text-sm text-ink-400">まだ投稿がありません。</p>
         <Link
           to="/new"
-          className="mt-3 inline-block rounded-full bg-accent px-4 py-2 text-sm font-medium text-white"
+          className="mt-3 inline-block rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:bg-accent-strong"
         >
           最初の写真を投稿する
         </Link>

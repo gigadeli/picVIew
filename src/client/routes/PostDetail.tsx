@@ -37,13 +37,16 @@ export default function PostDetail() {
 
   return (
     <div>
-      <Link to="/" className="mb-3 inline-block text-sm text-ink-400 hover:text-ink-600">
-        ← フィード
+      <Link to="/" className="mb-3 inline-block text-sm text-ink-400 transition hover:text-ink-100">
+        ← ホーム
       </Link>
 
-      <article className="rounded-2xl border border-ink-200 bg-white p-3 dark:border-ink-800 dark:bg-ink-800/40">
-        <header className="mb-2 flex items-baseline gap-2 px-1">
-          <span className="text-sm font-medium">{post.author.displayName}</span>
+      <article className="rounded-xl border border-ink-800 bg-ink-800/40 p-3">
+        <header className="mb-2 flex items-center gap-2 px-1">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent/20 text-xs font-semibold text-accent">
+            {post.author.displayName.slice(0, 1)}
+          </span>
+          <span className="text-sm font-semibold">{post.author.displayName}</span>
           <span className="text-xs text-ink-400">{absoluteTime(post.createdAt)}</span>
 
           {post.isMine && (
@@ -97,7 +100,7 @@ export default function PostDetail() {
               <button
                 type="submit"
                 disabled={updateCaption.isPending}
-                className="rounded-full bg-accent px-4 py-1 text-sm text-white disabled:opacity-40"
+                className="rounded-md bg-accent px-4 py-1 text-sm font-semibold text-white transition hover:bg-accent-strong disabled:opacity-40"
               >
                 保存
               </button>

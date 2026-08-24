@@ -41,7 +41,7 @@ export default function NewPost() {
       </div>
 
       {create.error && (
-        <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">
           {create.error.message}
         </p>
       )}
@@ -57,7 +57,7 @@ export default function NewPost() {
         <button
           type="submit"
           disabled={create.isPending || images.length === 0}
-          className="ml-auto rounded-full bg-accent px-5 py-2 text-sm font-medium text-white disabled:opacity-40"
+          className="ml-auto rounded-md bg-accent px-5 py-2 text-sm font-semibold text-white transition hover:bg-accent-strong disabled:opacity-40"
         >
           {create.isPending ? 'アップロード中…' : '投稿する'}
         </button>

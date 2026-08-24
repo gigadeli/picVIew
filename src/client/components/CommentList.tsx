@@ -70,7 +70,7 @@ export default function CommentList({ postId }: { postId: string }) {
           <button
             type="submit"
             disabled={add.isPending || body.trim().length === 0}
-            className="ml-auto rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white disabled:opacity-40"
+            className="ml-auto rounded-md bg-accent px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-accent-strong disabled:opacity-40"
           >
             {add.isPending ? '送信中…' : '送信'}
           </button>

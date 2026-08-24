@@ -1,18 +1,36 @@
 @import 'tailwindcss';
 
+/*
+ * Twitch 風のダークテーマにコミットする。
+ *
+ * 既存コンポーネントは配色を Tailwind の `dark:` バリアントで持っているので、
+ * dark を「.dark クラス基準」に切り替えて常時 ON にし、ink スケールと accent を
+ * Twitch のパレット（ほぼ黒＋わずかに青紫がかったニュートラル、アクセントは紫）に
+ * 置き換えるだけで、全画面が一括で Twitch 風になる。
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
-  --color-ink-50: oklch(0.98 0.004 260);
-  --color-ink-100: oklch(0.95 0.006 260);
-  --color-ink-200: oklch(0.9 0.008 260);
-  --color-ink-400: oklch(0.65 0.012 260);
-  --color-ink-600: oklch(0.48 0.016 260);
-  --color-ink-800: oklch(0.28 0.018 260);
-  --color-ink-900: oklch(0.18 0.016 260);
-  --color-accent: oklch(0.62 0.15 255);
+  /* ほぼ黒〜白の、わずかに青紫（hue≈285）がかったニュートラル。
+     ダーク時: bg=ink-900 / 面=ink-800 / 副次テキスト=ink-400 / 本文=ink-100 */
+  --color-ink-50: oklch(0.985 0.003 285);
+  --color-ink-100: oklch(0.96 0.004 285); /* 本文テキスト #efeff1 */
+  --color-ink-200: oklch(0.9 0.006 285);
+  --color-ink-400: oklch(0.75 0.01 285); /* 副次テキスト #adadb8 */
+  --color-ink-600: oklch(0.5 0.014 285);
+  --color-ink-800: oklch(0.3 0.011 285); /* パネル面・境界 #26262c */
+  --color-ink-900: oklch(0.185 0.007 285); /* ベース背景 #0e0e10 */
+
+  /* Twitch パープル #9147ff */
+  --color-accent: oklch(0.56 0.24 293);
+  --color-accent-strong: oklch(0.5 0.24 293); /* hover 用の濃い紫 #772ce8 */
+
+  --font-sans:
+    'Inter', system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 }
 
 html,
@@ -22,27 +40,37 @@ body {
 
 body {
   margin: 0;
-  background: var(--color-ink-50);
-  color: var(--color-ink-900);
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    'Hiragino Sans',
-    'Noto Sans JP',
-    sans-serif;
+  /* ダーク固定。OS の設定に関わらず Twitch のダークで見せる */
+  background: var(--color-ink-900);
+  color: var(--color-ink-100);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-}
-
-@media (prefers-color-scheme: dark) {
-  body {
-    background: var(--color-ink-900);
-    color: var(--color-ink-100);
-  }
 }
 
 /* 画像のちらつき防止 */
 img {
   display: block;
   max-width: 100%;
+}
+
+/* Twitch 風の細いダークスクロールバー */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ink-800) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-ink-800);
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--color-ink-600);
+}
+
+/* 選択色も紫で寄せる */
+::selection {
+  background: color-mix(in oklch, var(--color-accent) 40%, transparent);
 }
