@@ -45,6 +45,7 @@ cp .dev.vars.example .dev.vars
 npx wrangler d1 create picview          # database_id を wrangler.jsonc に貼る
 npx wrangler d1 migrations apply picview --remote
 npx wrangler secret put COOKIE_SECRET   # 十分に長いランダム文字列
+npx wrangler secret put ADMIN_PASSWORD  # 管理画面（/admin）のログインパスワード
 npm run deploy
 ```
 
@@ -63,7 +64,7 @@ npm run deploy
    （初期値の `00000000-...` のままだとデプロイが通らない）
 2. `npx wrangler d1 migrations apply picview --remote` でリモート D1 にスキーマを流す
    （CI はマイグレーションを流しません）
-3. `npx wrangler secret put COOKIE_SECRET` でシークレットを登録する
+3. `npx wrangler secret put COOKIE_SECRET` と `npx wrangler secret put ADMIN_PASSWORD` でシークレットを登録する
 4. `package-lock.json` をコミットする（`npm ci` が使われ、ビルドが再現可能になる）
 
 > **`COOKIE_SECRET` を `wrangler.jsonc` の `vars` に書かないこと。**
@@ -74,6 +75,21 @@ npm run deploy
 > そのため `npm run build` の先頭で `wrangler types` を実行して生成しています
 > （ネットワーク不要なので CI でも確実に動きます）。これが無いと
 > `Cannot find name 'D1Database'` で型チェックに失敗します。
+
+### 管理画面（`/admin`）
+
+`/admin` は投稿・ユーザーを横断して見るための管理者専用画面です。通常ユーザーは
+アカウントを持たない（匿名ID方式）ため、`ADMIN_PASSWORD` を知っている者だけが
+ログインできます。
+
+- **投稿タブ**: すべての投稿（削除済みも含む）を新しい順に一覧。任意の投稿を削除できます
+  （画像・コメント・リアクションの実体も物理削除）。
+- **ユーザータブ**: 全ユーザーの情報（表示名・投稿/コメント数・接続元 IP・地域・回線・端末・
+  ブラウザなど）を一覧。**IP 等の個人情報を含む**ため取り扱いに注意してください。
+
+認証は署名付き Cookie（`picview_admin`、12時間）で、値は `ADMIN_PASSWORD` から
+HMAC で導出します。パスワードを変えると既存セッションは自動的に無効になります。
+`ADMIN_PASSWORD` 未設定時は `/admin` は 503 を返し、無認証で公開されることはありません。
 
 ### その他のコマンド
 

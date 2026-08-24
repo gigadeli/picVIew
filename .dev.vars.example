@@ -7,3 +7,7 @@
 # wrangler.jsonc の "vars" に書いてはいけない（deploy のたびに secret を上書きしてしまう）。
 
 COOKIE_SECRET=dev-only-insecure-secret-change-me
+
+# 管理画面（/admin）のログインパスワード。
+# 本番は `npx wrangler secret put ADMIN_PASSWORD` で登録する。
+ADMIN_PASSWORD=dev-only-admin-password-change-me

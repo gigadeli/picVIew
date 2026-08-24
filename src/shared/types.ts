@@ -42,6 +42,49 @@ export type Paginated<T> = {
   nextCursor: string | null
 }
 
+/** --- 管理画面 --------------------------------------------------------------
+ * これらの DTO は管理者だけが取得できる。IP や UA など個人情報を含むため、
+ * 通常の /api/* からは絶対に返さないこと。
+ */
+
+export type AdminPostSummary = {
+  id: string
+  caption: string
+  createdAt: number
+  /** 論理削除済みなら削除時刻。未削除なら null */
+  deletedAt: number | null
+  author: PublicUser
+  imageCount: number
+  commentCount: number
+  reactionCount: number
+  /** 先頭画像のサムネイルURL。未削除で画像がある場合のみ */
+  thumbUrl: string | null
+}
+
+export type AdminUser = {
+  id: string
+  displayName: string
+  createdAt: number
+  lastSeenAt: number | null
+  /** 接続元情報の更新が起きた回数（＝おおよそのアクセス頻度） */
+  touchCount: number
+  postCount: number
+  commentCount: number
+  // 接続元（個人情報。取り扱い注意）
+  ip: string | null
+  ipHash: string | null
+  country: string | null
+  region: string | null
+  city: string | null
+  timezone: string | null
+  asn: string | null
+  device: string | null
+  os: string | null
+  browser: string | null
+  model: string | null
+  ua: string | null
+}
+
 export type ApiError = {
   error: {
     message: string

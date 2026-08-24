@@ -10,6 +10,12 @@ export type Env = {
     /** dist/client の静的資産。index.html に Accept-CH を足すため Worker から引く */
     ASSETS: Fetcher
     COOKIE_SECRET: string
+    /**
+     * 管理画面のログインパスワード。
+     * COOKIE_SECRET と同様に vars ではなく secret / .dev.vars で設定する。
+     * 未設定なら管理画面は 503 を返して機能しない（誤って無認証で公開しない）。
+     */
+    ADMIN_PASSWORD: string
   }
   Variables: {
     /**

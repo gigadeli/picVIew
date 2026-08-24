@@ -9,6 +9,7 @@ import { me } from './routes/me'
 import { posts } from './routes/posts'
 import { comments } from './routes/comments'
 import { images } from './routes/images'
+import { admin } from './routes/admin'
 import type { ApiError } from '../shared/types'
 
 const app = new Hono<Env>()
@@ -30,6 +31,7 @@ const routes = app
   .route('/api/me', me)
   .route('/api/posts', posts)
   .route('/api/comments', comments)
+  .route('/api/admin', admin)
 
 /**
  * 静的資産を Worker 経由で返す。

@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import {
+  ADMIN_PAGE_SIZE,
+  ADMIN_PAGE_SIZE_MAX,
   EMOJIS,
   FEED_PAGE_SIZE,
   FEED_PAGE_SIZE_MAX,
@@ -71,6 +73,17 @@ export const imageMetaSchema = z
 
 export const idParamSchema = z.object({
   id: z.string().min(1).max(64),
+})
+
+/** POST /api/admin/login */
+export const adminLoginSchema = z.object({
+  password: z.string().min(1, 'パスワードを入力してください').max(256),
+})
+
+/** GET /api/admin/posts, /api/admin/users のクエリ */
+export const adminFeedQuerySchema = z.object({
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(ADMIN_PAGE_SIZE_MAX).default(ADMIN_PAGE_SIZE),
 })
 
 export const reactionParamSchema = z.object({

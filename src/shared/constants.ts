@@ -82,6 +82,18 @@ export const IMAGE_CACHE_MAX_AGE = 600
 export const COOKIE_NAME = 'picview_uid'
 export const COOKIE_MAX_AGE = 60 * 60 * 24 * 400 // 400日（ブラウザ上限）
 
+/**
+ * 管理画面のセッション Cookie。
+ * 通常ユーザーの匿名 ID とは別物で、ADMIN_PASSWORD を知っている者だけが持てる。
+ * 短命にして、放置端末から長く操作できないようにする。
+ */
+export const COOKIE_ADMIN_NAME = 'picview_admin'
+export const COOKIE_ADMIN_MAX_AGE = 60 * 60 * 12 // 12時間
+
+/** 管理画面の一覧ページサイズ（投稿・ユーザー共通） */
+export const ADMIN_PAGE_SIZE = 30
+export const ADMIN_PAGE_SIZE_MAX = 100
+
 /** 画像 URL で受け付ける拡張子。これ以外は 404 にしてキャッシュキーを増やさせない */
 export const IMAGE_URL_EXTENSIONS = ['webp', 'png', 'jpg', 'jpeg'] as const
 
