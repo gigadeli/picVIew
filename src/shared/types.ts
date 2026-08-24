@@ -61,6 +61,21 @@ export type AdminPostSummary = {
   thumbUrl: string | null
 }
 
+/**
+ * 管理操作の監査ログ1件。
+ * snapshot は削除直前の内容を収めた JSON 文字列（構造は action ごとに異なる）。
+ */
+export type AdminAction = {
+  id: string
+  action: string
+  targetType: string
+  targetId: string
+  actorIp: string | null
+  actorIpHash: string | null
+  createdAt: number
+  snapshot: string | null
+}
+
 export type AdminUser = {
   id: string
   displayName: string

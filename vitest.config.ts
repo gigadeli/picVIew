@@ -28,6 +28,9 @@ export default defineConfig(async () => {
           },
           bindings: {
             COOKIE_SECRET: 'test-only-secret',
+            // ADMIN_PASSWORD_MIN_LENGTH(12) 以上にすること。
+            // 短いと管理APIが「設定漏れ」として 503 を返す
+            ADMIN_PASSWORD: 'test-only-admin-password',
             TEST_MIGRATIONS: migrations,
           },
         },

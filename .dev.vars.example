@@ -8,6 +8,7 @@
 
 COOKIE_SECRET=dev-only-insecure-secret-change-me
 
-# 管理画面（/admin）のログインパスワード。
-# 本番は `npx wrangler secret put ADMIN_PASSWORD` で登録する。
+# 管理画面（/admin）のログインパスワード。12文字以上が必須。
+# （短いと管理APIが「設定漏れ」として 503 を返す）
+# 本番は `npx wrangler secret put ADMIN_PASSWORD` で、十分に長いランダム文字列を登録する。
 ADMIN_PASSWORD=dev-only-admin-password-change-me

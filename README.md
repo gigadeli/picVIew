@@ -45,7 +45,7 @@ cp .dev.vars.example .dev.vars
 npx wrangler d1 create picview          # database_id を wrangler.jsonc に貼る
 npx wrangler d1 migrations apply picview --remote
 npx wrangler secret put COOKIE_SECRET   # 十分に長いランダム文字列
-npx wrangler secret put ADMIN_PASSWORD  # 管理画面（/admin）のログインパスワード
+npx wrangler secret put ADMIN_PASSWORD  # 管理画面のパスワード（12文字以上）
 npm run deploy
 ```
 
@@ -84,19 +84,34 @@ npm run deploy
 
 - **投稿タブ**: すべての投稿（削除済みも含む）を新しい順に一覧。任意の投稿を削除できます
   （画像・コメント・リアクションの実体も物理削除）。
-- **ユーザータブ**: 全ユーザーの情報（表示名・投稿/コメント数・接続元 IP・地域・回線・端末・
-  ブラウザなど）を一覧。**IP 等の個人情報を含む**ため取り扱いに注意してください。
+- **ユーザータブ**: 全ユーザーの情報（表示名・投稿/コメント数・接続元 IP・IPハッシュ・地域・
+  タイムゾーン・回線・端末・OS・ブラウザ・機種・UA生値）を一覧。
+  **IP 等の個人情報を含む**ため取り扱いに注意してください（応答には `Cache-Control: no-store` を付けています）。
+- **監査ログタブ**: 管理者による操作の記録。削除は実体を物理削除するため、
+  **消える直前の内容（キャプション・画像メタ・コメント本文・リアクション数）を JSON で保存**します。
+  誤削除の検証や通報対応のための証跡です。
 
-認証は署名付き Cookie（`picview_admin`、12時間）で、値は `ADMIN_PASSWORD` から
-HMAC で導出します。パスワードを変えると既存セッションは自動的に無効になります。
-`ADMIN_PASSWORD` 未設定時は `/admin` は 503 を返し、無認証で公開されることはありません。
+### 認証と保護
+
+| 項目 | 内容 |
+|---|---|
+| 方式 | `ADMIN_PASSWORD` によるログイン → 署名付き Cookie `picview_admin` |
+| セッションの中身 | `<発行時刻>.<パスワード指紋>`。ログインのたびに値が変わる |
+| 有効期限 | **サーバ側で検証**（発行から12時間）。Cookie の `Max-Age` に依存しない |
+| 失効 | `ADMIN_PASSWORD` を変更すると既存セッションは全て無効になる |
+| 総当たり対策 | 失敗が同一IPで10回／全体で100回を超えると15分間 429。上限到達後は記録も行わない |
+| パスワード強度 | 12文字未満は「設定漏れ」として 503。弱い既定値のまま公開されるのを防ぐ |
+| 未設定時 | `/admin` は 503 を返し、無認証で公開されることはない |
+
+> 全体上限に達すると正規の管理者も一時的に待たされます（フェイルクローズ）。
+> IP を変えながらの総当たりを止めるため、意図的にこの方針を採っています。
 
 ### その他のコマンド
 
 | コマンド | 内容 |
 |---|---|
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | `app.request()` によるルートテスト（30件） |
+| `npm test` | `app.request()` によるルートテスト（73件） |
 | `npm run build` | 型チェック + クライアント/Worker のビルド |
 | `npm run preview` | ビルド成果物をローカルで確認 |
 

@@ -90,9 +90,31 @@ export const COOKIE_MAX_AGE = 60 * 60 * 24 * 400 // 400日（ブラウザ上限�
 export const COOKIE_ADMIN_NAME = 'picview_admin'
 export const COOKIE_ADMIN_MAX_AGE = 60 * 60 * 12 // 12時間
 
-/** 管理画面の一覧ページサイズ（投稿・ユーザー共通） */
+/** 管理画面の一覧ページサイズ（投稿・ユーザー・監査ログ共通） */
 export const ADMIN_PAGE_SIZE = 30
 export const ADMIN_PAGE_SIZE_MAX = 100
+
+/**
+ * 管理ログインの総当たり対策（1ウィンドウあたりの失敗許容数）。
+ *
+ * 単一パスワードが全ユーザーの個人情報と全投稿の削除権限を守る唯一の関門なので、
+ * 通常のレート制限より厳しく、かつ**フェイルクローズ**で設計する。
+ *
+ * - PER_IP: 同一回線からの失敗。通常の打ち間違いでは到達しない値
+ * - GLOBAL: IP を変えながらの総当たりを止めるための全体上限。
+ *   到達すると正規の管理者も一時的に締め出されるが、
+ *   「無制限に推測され続ける」ほうが害が大きいためこの方針を取る。
+ */
+export const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000
+export const ADMIN_LOGIN_MAX_PER_IP = 10
+export const ADMIN_LOGIN_MAX_GLOBAL = 100
+
+/**
+ * ADMIN_PASSWORD の最低長。
+ * 弱いパスワードのまま公開されると、レート制限があっても現実的に破られる。
+ * 短すぎる場合は起動時ではなくログイン時に 503 で設定漏れとして知らせる。
+ */
+export const ADMIN_PASSWORD_MIN_LENGTH = 12
 
 /** 画像 URL で受け付ける拡張子。これ以外は 404 にしてキャッシュキーを増やさせない */
 export const IMAGE_URL_EXTENSIONS = ['webp', 'png', 'jpg', 'jpeg'] as const
