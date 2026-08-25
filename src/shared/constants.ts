@@ -25,7 +25,20 @@ export const D1_MAX_ROW_BYTES = 2_000_000
  * 節約するため 1600px から 1200px に下げている。
  */
 export const RESIZE_MAX_EDGE = 1200
-export const RESIZE_QUALITY = 0.8
+export const RESIZE_QUALITY = 0.82
+
+/**
+ * 1枚目のエンコードで上限を超えたときに、どこまで妥協するか。
+ * 品質を先に落とし、下限に当たったら長辺を縮める。
+ */
+export const MIN_RESIZE_QUALITY = 0.4
+export const MIN_RESIZE_MAX_EDGE = 640
+
+/**
+ * 圧縮の目標サイズ。受け入れ上限そのものを狙うと、
+ * multipart のオーバーヘッド分で弾かれうるので少し余裕を持たせる。
+ */
+export const IMAGE_SIZE_BUDGET = Math.floor(MAX_IMAGE_BYTES * 0.92)
 
 export const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'] as const
 export type AllowedMime = (typeof ALLOWED_MIME)[number]

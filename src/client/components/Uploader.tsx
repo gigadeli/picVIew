@@ -43,8 +43,13 @@ export default function Uploader({
         if (incoming.length > room) {
           setError(`${MAX_IMAGES}枚を超えた分は取り込みませんでした`)
         }
-      } catch {
-        setError('画像を読み込めませんでした。別のファイルで試してください')
+      } catch (e) {
+        // 「圧縮しても上限に収まらない」は原因が具体的なので、そのまま見せる
+        setError(
+          e instanceof Error && e.message
+            ? e.message
+            : '画像を読み込めませんでした。別のファイルで試してください',
+        )
       } finally {
         setBusy(false)
       }
